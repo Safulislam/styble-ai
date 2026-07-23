@@ -1,0 +1,405 @@
+/* Styble AI Copilot — premium prompt-first UI */
+
+.sai-plugin-sidebar .components-panel__header {
+	border-bottom: none;
+}
+
+.sai-copilot {
+	--sai-ink: #0f172a;
+	--sai-muted: #64748b;
+	--sai-line: rgba(15, 23, 42, 0.08);
+	--sai-surface: #f8fafc;
+	--sai-accent: #0d9488;
+	--sai-accent-deep: #0f766e;
+	--sai-glow: rgba(13, 148, 136, 0.18);
+	padding: 0 0 28px;
+	color: var(--sai-ink);
+	font-size: 13px;
+	line-height: 1.45;
+}
+
+.sai-hero {
+	position: relative;
+	margin: 0 0 14px;
+	padding: 18px 16px 16px;
+	background:
+		radial-gradient(120% 80% at 100% 0%, var(--sai-glow), transparent 55%),
+		linear-gradient(165deg, #0b1220 0%, #132033 55%, #0f1a2a 100%);
+	color: #f8fafc;
+	overflow: hidden;
+}
+
+.sai-hero::after {
+	content: '';
+	position: absolute;
+	inset: auto -20% -40% 40%;
+	height: 120px;
+	background: radial-gradient(circle, rgba(45, 212, 191, 0.25), transparent 70%);
+	pointer-events: none;
+}
+
+.sai-hero__brand {
+	font-size: 18px;
+	font-weight: 700;
+	letter-spacing: -0.03em;
+	margin: 0 0 4px;
+}
+
+.sai-hero__tag {
+	margin: 0 0 12px;
+	font-size: 12px;
+	line-height: 1.4;
+	color: rgba(248, 250, 252, 0.72);
+	max-width: 28em;
+}
+
+.sai-chip {
+	display: inline-flex;
+	align-items: center;
+	padding: 3px 9px;
+	border-radius: 999px;
+	font-size: 10px;
+	font-weight: 650;
+	letter-spacing: 0.02em;
+	line-height: 1.5;
+}
+
+.sai-chip--ok {
+	background: rgba(45, 212, 191, 0.18);
+	color: #99f6e4;
+	border: 1px solid rgba(45, 212, 191, 0.35);
+}
+
+.sai-chip--warn {
+	background: rgba(251, 191, 36, 0.16);
+	color: #fde68a;
+	border: 1px solid rgba(251, 191, 36, 0.3);
+}
+
+.sai-chip--err {
+	background: rgba(248, 113, 113, 0.16);
+	color: #fecaca;
+	border: 1px solid rgba(248, 113, 113, 0.3);
+}
+
+.sai-chip--muted {
+	background: rgba(148, 163, 184, 0.16);
+	color: #cbd5e1;
+	border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.sai-target {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 14px 12px;
+	padding: 8px 10px;
+	border-radius: 10px;
+	background: var(--sai-surface);
+	border: 1px solid var(--sai-line);
+	font-size: 11px;
+	font-weight: 550;
+	color: var(--sai-muted);
+}
+
+.sai-target__dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--sai-accent);
+	box-shadow: 0 0 0 3px var(--sai-glow);
+	flex: 0 0 auto;
+}
+
+.sai-copilot .components-notice {
+	margin: 0 14px 12px;
+}
+
+.sai-panel {
+	margin: 0 14px 14px;
+	padding: 12px;
+	border-radius: 12px;
+	background: #fff;
+	border: 1px solid var(--sai-line);
+	box-shadow: 0 1px 0 rgba(15, 23, 42, 0.02);
+}
+
+.sai-panel--row {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 10px;
+}
+
+.sai-panel--row .components-base-control {
+	margin-bottom: 0;
+}
+
+.sai-label {
+	display: block;
+	margin: 0 0 8px;
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--sai-muted);
+}
+
+.sai-label--inline {
+	margin-bottom: 6px;
+}
+
+.sai-intents {
+	display: grid;
+	grid-template-columns: repeat(5, minmax(0, 1fr));
+	gap: 4px;
+	padding: 3px;
+	border-radius: 10px;
+	background: var(--sai-surface);
+}
+
+.sai-intent {
+	appearance: none;
+	border: 0;
+	background: transparent;
+	color: var(--sai-muted);
+	font-size: 11px;
+	font-weight: 650;
+	padding: 7px 4px;
+	border-radius: 8px;
+	cursor: pointer;
+	transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sai-intent:hover {
+	color: var(--sai-ink);
+	background: rgba(15, 23, 42, 0.04);
+}
+
+.sai-intent.is-active {
+	background: #fff;
+	color: var(--sai-accent-deep);
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.sai-prompt .components-textarea-control__input,
+.sai-copilot .components-textarea-control__input {
+	min-height: 110px !important;
+	border-radius: 10px !important;
+	border-color: var(--sai-line) !important;
+	box-shadow: none !important;
+	font-size: 13px !important;
+	line-height: 1.5 !important;
+	padding: 10px 12px !important;
+	background: #fff !important;
+}
+
+.sai-prompt .components-textarea-control__input:focus,
+.sai-copilot .components-textarea-control__input:focus {
+	border-color: var(--sai-accent) !important;
+	box-shadow: 0 0 0 1px var(--sai-accent) !important;
+}
+
+.sai-examples {
+	margin-top: 10px;
+}
+
+.sai-tip {
+	margin: 0 0 8px;
+	font-size: 12px;
+	line-height: 1.45;
+	color: var(--sai-muted, #64748b);
+}
+
+.sai-tip--chip {
+	margin-top: 8px;
+	margin-bottom: 0;
+	padding: 6px 10px;
+	border-radius: 8px;
+	background: rgba(13, 148, 136, 0.06);
+	color: var(--sai-accent-deep, #0f766e);
+}
+
+.sai-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.sai-chip-btn {
+	appearance: none;
+	border: 1px solid var(--sai-line);
+	background: var(--sai-surface);
+	color: var(--sai-ink);
+	font-size: 11px;
+	font-weight: 600;
+	padding: 5px 10px;
+	border-radius: 999px;
+	cursor: pointer;
+	transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.sai-chip-btn:hover {
+	border-color: rgba(13, 148, 136, 0.35);
+	background: rgba(13, 148, 136, 0.06);
+}
+
+.sai-chip-btn.is-active {
+	border-color: var(--sai-accent);
+	background: rgba(13, 148, 136, 0.12);
+	color: var(--sai-accent-deep);
+}
+
+.sai-actions {
+	margin: 0 14px 14px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.sai-generate.components-button.is-primary,
+.sai-actions .sai-generate {
+	justify-content: center;
+	height: 42px;
+	border-radius: 11px !important;
+	background: linear-gradient(180deg, #14b8a6 0%, var(--sai-accent-deep) 100%) !important;
+	border: 0 !important;
+	box-shadow: 0 8px 20px rgba(13, 148, 136, 0.28) !important;
+	font-weight: 700 !important;
+	letter-spacing: -0.01em;
+}
+
+.sai-generate.components-button.is-primary:hover:not(:disabled),
+.sai-actions .sai-generate:hover:not(:disabled) {
+	filter: brightness(1.05);
+}
+
+.sai-generate.components-button.is-primary:disabled,
+.sai-actions .sai-generate:disabled {
+	opacity: 0.55;
+	box-shadow: none !important;
+}
+
+.sai-actions__secondary {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+	align-items: center;
+}
+
+.sai-preview {
+	margin: 0 14px;
+	border-radius: 12px;
+	border: 1px solid var(--sai-line);
+	background: #0b1220;
+	color: #e2e8f0;
+	overflow: hidden;
+}
+
+.sai-preview__head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 8px 10px;
+	border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+	font-size: 11px;
+}
+
+.sai-preview__body {
+	margin: 0;
+	padding: 10px;
+	max-height: 180px;
+	overflow: auto;
+	font-size: 10px;
+	line-height: 1.45;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+/* Modals — shared premium polish */
+.styble-ai-layout-modal .components-modal__content,
+.styble-ai-page-modal .components-modal__content {
+	border-radius: 14px;
+}
+
+.styble-ai-layout-modal__body,
+.styble-ai-page-modal__body {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: min(520px, 92vw);
+}
+
+.styble-ai-layout-modal__label,
+.styble-ai-page-modal .sai-label {
+	margin: 0 0 6px;
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: #64748b;
+}
+
+.styble-ai-layout-modal__chips,
+.styble-ai-page-modal__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.styble-ai-layout-modal__preview,
+.styble-ai-page-modal__outline {
+	max-height: 220px;
+	overflow: auto;
+	padding: 10px 12px;
+	background: #f8fafc;
+	border: 1px solid rgba(15, 23, 42, 0.08);
+	border-radius: 10px;
+	font-size: 12px;
+}
+
+.styble-ai-layout-modal__preview pre {
+	margin: 8px 0 0;
+	font-size: 11px;
+	white-space: pre-wrap;
+}
+
+.styble-ai-layout-modal__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 4px;
+}
+
+.styble-ai-page-modal__sections {
+	list-style: none;
+	margin: 10px 0 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.styble-ai-page-modal__radio {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	cursor: pointer;
+}
+
+.styble-ai-inspector-actions {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.styble-ai-inspector-actions .components-spinner {
+	margin: 0;
+}
+
+/* Legacy class aliases used by older panels */
+.styble-ai-sidebar__help {
+	margin: 0 0 10px;
+	font-size: 12px;
+	color: #64748b;
+}

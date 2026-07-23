@@ -1,0 +1,5 @@
+node_modules/
+assets/editor/*.map
+.DS_Store
+npm-debug.log*
+vendor/

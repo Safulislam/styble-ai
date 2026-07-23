@@ -1,0 +1,14 @@
+{
+	"name": "shapedplugin/styble-ai",
+	"description": "Styble AI companion for Styble Pro",
+	"type": "wordpress-plugin",
+	"license": "GPL-2.0-or-later",
+	"autoload": {
+		"psr-4": {
+			"ShapedPlugin\\StybleAI\\": "includes/"
+		}
+	},
+	"require": {
+		"php": ">=7.4"
+	}
+}
