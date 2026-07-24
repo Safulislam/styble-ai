@@ -26,13 +26,13 @@ class Style_Service {
 	 * @return array<string, array<string, mixed>>
 	 */
 	public static function presets() {
-		$text     = 'var(--styble-text-color)';
-		$heading  = 'var(--styble-heading-color)';
-		$primary  = 'var(--styble-primary)';
-		$light    = 'var(--styble-light-neutral)';
-		$white    = 'var(--styble-white)';
-		$border   = 'var(--styble-border-color)';
-		$dark     = 'var(--styble-dark-neutral)';
+		$text    = 'var(--styble-text-color)';
+		$heading = 'var(--styble-heading-color)';
+		$primary = 'var(--styble-primary)';
+		$light   = 'var(--styble-light-neutral)';
+		$white   = 'var(--styble-white)';
+		$border  = 'var(--styble-border-color)';
+		$dark    = 'var(--styble-dark-neutral)';
 
 		return array(
 			'default' => array(
@@ -239,12 +239,12 @@ class Style_Service {
 	 * @return array<string, mixed>
 	 */
 	public static function padding( $y, $x = null ) {
-		$y  = max( 0, min( 120, (int) $y ) );
-		$x  = null === $x ? $y : max( 0, min( 120, (int) $x ) );
-		$ty = max( 0, (int) round( $y * 0.75 ) );
-		$tx = max( 0, (int) round( $x * 0.75 ) );
-		$my = max( 0, (int) round( $y * 0.5 ) );
-		$mx = max( 0, (int) round( $x * 0.5 ) );
+		$y   = max( 0, min( 120, (int) $y ) );
+		$x   = null === $x ? $y : max( 0, min( 120, (int) $x ) );
+		$ty  = max( 0, (int) round( $y * 0.75 ) );
+		$tx  = max( 0, (int) round( $x * 0.75 ) );
+		$my  = max( 0, (int) round( $y * 0.5 ) );
+		$mx  = max( 0, (int) round( $x * 0.5 ) );
 		$box = static function ( $vv, $hh ) {
 			return array(
 				'top'    => $vv,
@@ -308,10 +308,10 @@ class Style_Service {
 		if ( preg_match( '/brand|primary|accent/i', $p ) ) {
 			return $presets['brand'];
 		}
-		if ( preg_match( '/minimal|clean|simple|tight/i', $p ) ) {
+		if ( preg_match( '/minimal|clean|simple|tight|modern|mobile[-\s]?friendly/i', $p ) ) {
 			return $presets['minimal'];
 		}
-		if ( preg_match( '/soft|gentle|muted|calm/i', $p ) ) {
+		if ( preg_match( '/soft|gentle|muted|calm|responsive/i', $p ) ) {
 			return $presets['soft'];
 		}
 		return $presets['soft'];
@@ -326,6 +326,9 @@ class Style_Service {
 	public static function prompt_has_style_hints( $prompt ) {
 		$p = strtolower( (string) $prompt );
 		if ( preg_match( '/\bStyle:\s*(soft|bold|brand|minimal|default)\b/i', (string) $prompt ) ) {
+			return true;
+		}
+		if ( preg_match( '/\b(clean|modern|mobile[-\s]?friendly|responsive)\b/i', $p ) ) {
 			return true;
 		}
 		if ( preg_match( '/\b(background|bg|border|rounded|padding|margin|spacing)\b/i', $p ) ) {
@@ -362,7 +365,7 @@ class Style_Service {
 			if ( isset( $presets[ $id ] ) ) {
 				$base = $presets[ $id ];
 			}
-		} elseif ( preg_match( '/\b(soft|bold|brand|minimal)\b/i', $prompt ) ) {
+		} elseif ( preg_match( '/\b(soft|bold|brand|minimal|clean|modern)\b/i', $prompt ) ) {
 			$base = self::preset_for_prompt( $prompt );
 		}
 
@@ -512,14 +515,14 @@ class Style_Service {
 			$style['intent']                               = isset( $style['intent'] ) && is_array( $style['intent'] ) ? $style['intent'] : array();
 			$style['intent']['border']                     = 'none';
 		} elseif ( preg_match( '/\bborder\s*(?:width)?\s*(?:will\s+be|to|:|=|be)?\s*(\d{1,2})(?:\s*px)?\b/i', $prompt, $m ) ) {
-			$w = max( 1, min( 20, (int) $m[1] ) );
-			$style['sectionPatches']['sectionBorder']      = self::border( 'solid', 'var(--styble-border-color)' );
+			$w                                        = max( 1, min( 20, (int) $m[1] ) );
+			$style['sectionPatches']['sectionBorder'] = self::border( 'solid', 'var(--styble-border-color)' );
 			$style['sectionPatches']['sectionBorderWidth'] = self::spacing_box( $w );
 			$style['intent']                               = isset( $style['intent'] ) && is_array( $style['intent'] ) ? $style['intent'] : array();
 			$style['intent']['borderWidth']                = $w;
 		} elseif ( preg_match( '/\b(\d{1,2})(?:\s*px)?\s+border\b/i', $prompt, $m ) ) {
-			$w = max( 1, min( 20, (int) $m[1] ) );
-			$style['sectionPatches']['sectionBorder']      = self::border( 'solid', 'var(--styble-border-color)' );
+			$w                                        = max( 1, min( 20, (int) $m[1] ) );
+			$style['sectionPatches']['sectionBorder'] = self::border( 'solid', 'var(--styble-border-color)' );
 			$style['sectionPatches']['sectionBorderWidth'] = self::spacing_box( $w );
 			$style['intent']                               = isset( $style['intent'] ) && is_array( $style['intent'] ) ? $style['intent'] : array();
 			$style['intent']['borderWidth']                = $w;
@@ -563,7 +566,10 @@ class Style_Service {
 		$p    = strtolower( (string) $prompt );
 
 		if ( preg_match( '/\bno\s+' . $kind . '\b|\b' . $kind . 'less\b|\bzero\s+' . $kind . '\b/i', $p ) ) {
-			return array( 'y' => 0, 'x' => 0 );
+			return array(
+				'y' => 0,
+				'x' => 0,
+			);
 		}
 
 		// "padding 40 24" / "padding: 32px" / "padding will be 40px".
@@ -576,26 +582,44 @@ class Style_Service {
 		}
 		if ( preg_match( '/\b' . $kind . '\s*(?:will\s+be|should\s+be|of|to|:|=|be)?\s*(\d{1,3})(?:\s*px)?\b/i', $prompt, $m ) ) {
 			$n = max( 0, min( 160, (int) $m[1] ) );
-			return array( 'y' => $n, 'x' => $n );
+			return array(
+				'y' => $n,
+				'x' => $n,
+			);
 		}
 
 		// Qualitative.
 		if ( 'padding' === $kind ) {
 			if ( preg_match( '/\b(spacious|large|big|extra|more|comfortable|roomy)\s+padding\b|\bpadding\s+(spacious|large|big|extra|more|comfortable)\b/i', $p ) ) {
-				return array( 'y' => 48, 'x' => 48 );
+				return array(
+					'y' => 48,
+					'x' => 48,
+				);
 			}
 			if ( preg_match( '/\b(tight|small|compact|less|minimal)\s+padding\b|\bpadding\s+(tight|small|compact|less|minimal)\b/i', $p ) ) {
-				return array( 'y' => 12, 'x' => 12 );
+				return array(
+					'y' => 12,
+					'x' => 12,
+				);
 			}
 			if ( preg_match( '/\b(medium|normal|default)\s+padding\b/i', $p ) ) {
-				return array( 'y' => 24, 'x' => 24 );
+				return array(
+					'y' => 24,
+					'x' => 24,
+				);
 			}
 		} else {
 			if ( preg_match( '/\b(spacious|large|big|extra|more)\s+margin\b|\bmargin\s+(spacious|large|big|extra|more)\b/i', $p ) ) {
-				return array( 'y' => 40, 'x' => 0 );
+				return array(
+					'y' => 40,
+					'x' => 0,
+				);
 			}
 			if ( preg_match( '/\b(tight|small|compact|less|minimal)\s+margin\b|\bmargin\s+(tight|small|compact|less|minimal)\b/i', $p ) ) {
-				return array( 'y' => 8, 'x' => 0 );
+				return array(
+					'y' => 8,
+					'x' => 0,
+				);
 			}
 		}
 
@@ -651,8 +675,8 @@ class Style_Service {
 			: array();
 
 		if ( $color ) {
-			$text_fill = self::solid_bg( $color );
-			$by_type['styble/advanced-text'] = array_merge(
+			$text_fill                        = self::solid_bg( $color );
+			$by_type['styble/advanced-text']  = array_merge(
 				isset( $by_type['styble/advanced-text'] ) && is_array( $by_type['styble/advanced-text'] ) ? $by_type['styble/advanced-text'] : array(),
 				array(
 					// Real visible text color in Styble Pro (background-clip: text).
@@ -665,15 +689,15 @@ class Style_Service {
 				isset( $by_type['styble/icon-list-item'] ) && is_array( $by_type['styble/icon-list-item'] ) ? $by_type['styble/icon-list-item'] : array(),
 				array( 'listTextColor' => $color )
 			);
-			$by_type['styble/icon-list'] = array_merge(
+			$by_type['styble/icon-list']      = array_merge(
 				isset( $by_type['styble/icon-list'] ) && is_array( $by_type['styble/icon-list'] ) ? $by_type['styble/icon-list'] : array(),
 				array( 'iconListIconColor' => $color )
 			);
-			$by_type['styble/icon-picker'] = array_merge(
+			$by_type['styble/icon-picker']    = array_merge(
 				isset( $by_type['styble/icon-picker'] ) && is_array( $by_type['styble/icon-picker'] ) ? $by_type['styble/icon-picker'] : array(),
 				array( 'iconColor' => $color )
 			);
-			$by_type['styble/separator'] = array_merge(
+			$by_type['styble/separator']      = array_merge(
 				isset( $by_type['styble/separator'] ) && is_array( $by_type['styble/separator'] ) ? $by_type['styble/separator'] : array(),
 				array( 'separatorLabelColor' => $color )
 			);
@@ -723,16 +747,16 @@ class Style_Service {
 
 		// Leaf text spacing (used when Advanced Text is selected alone; stripped under a section).
 		if ( ! empty( $intent['padding'] ) && is_array( $intent['padding'] ) ) {
-			$py = isset( $intent['padding']['y'] ) ? (int) $intent['padding']['y'] : 0;
-			$px = isset( $intent['padding']['x'] ) ? (int) $intent['padding']['x'] : $py;
+			$py                              = isset( $intent['padding']['y'] ) ? (int) $intent['padding']['y'] : 0;
+			$px                              = isset( $intent['padding']['x'] ) ? (int) $intent['padding']['x'] : $py;
 			$by_type['styble/advanced-text'] = array_merge(
 				isset( $by_type['styble/advanced-text'] ) && is_array( $by_type['styble/advanced-text'] ) ? $by_type['styble/advanced-text'] : array(),
 				array( 'textPadding' => self::padding( $py, $px ) )
 			);
 		}
 		if ( ! empty( $intent['margin'] ) && is_array( $intent['margin'] ) ) {
-			$my = isset( $intent['margin']['y'] ) ? (int) $intent['margin']['y'] : 0;
-			$mx = isset( $intent['margin']['x'] ) ? (int) $intent['margin']['x'] : $my;
+			$my                              = isset( $intent['margin']['y'] ) ? (int) $intent['margin']['y'] : 0;
+			$mx                              = isset( $intent['margin']['x'] ) ? (int) $intent['margin']['x'] : $my;
 			$by_type['styble/advanced-text'] = array_merge(
 				isset( $by_type['styble/advanced-text'] ) && is_array( $by_type['styble/advanced-text'] ) ? $by_type['styble/advanced-text'] : array(),
 				array( 'advancedTextMargin' => self::padding( $my, $mx ) )
@@ -740,7 +764,7 @@ class Style_Service {
 		}
 
 		if ( $color ) {
-			$text_fill = self::solid_bg( $color );
+			$text_fill                                      = self::solid_bg( $color );
 			$style['blockPatches']['advancedTextColor']     = $color;
 			$style['blockPatches']['textFillBg']            = $text_fill;
 			$style['childTextPatches']['advancedTextColor'] = $color;
@@ -816,8 +840,8 @@ class Style_Service {
 				if ( empty( $data['intent'][ $sk ] ) || ! is_array( $data['intent'][ $sk ] ) ) {
 					continue;
 				}
-				$y = isset( $data['intent'][ $sk ]['y'] ) ? (int) $data['intent'][ $sk ]['y'] : 0;
-				$x = isset( $data['intent'][ $sk ]['x'] ) ? (int) $data['intent'][ $sk ]['x'] : $y;
+				$y                    = isset( $data['intent'][ $sk ]['y'] ) ? (int) $data['intent'][ $sk ]['y'] : 0;
+				$x                    = isset( $data['intent'][ $sk ]['x'] ) ? (int) $data['intent'][ $sk ]['x'] : $y;
 				$out['intent'][ $sk ] = array(
 					'y' => max( 0, min( 160, $y ) ),
 					'x' => max( 0, min( 160, $x ) ),
@@ -880,7 +904,7 @@ class Style_Service {
 		}
 
 		// Ensure every leaf type gets background/color from intent / text patches.
-		$out = self::attach_block_type_patches( $out );
+		$out                     = self::attach_block_type_patches( $out );
 		$out['blockTypePatches'] = isset( $out['blockTypePatches'] ) && is_array( $out['blockTypePatches'] )
 			? $out['blockTypePatches']
 			: array();
@@ -1048,10 +1072,10 @@ class Style_Service {
 	 */
 	private static function sanitize_responsive_padding( array $value ) {
 		$device = isset( $value['device'] ) && is_array( $value['device'] ) ? $value['device'] : array();
-		$out_d = array();
-		$out_u = array();
+		$out_d  = array();
+		$out_u  = array();
 		foreach ( array( 'Desktop', 'Tablet', 'Mobile' ) as $bp ) {
-			$box = isset( $device[ $bp ] ) && is_array( $device[ $bp ] ) ? $device[ $bp ] : array();
+			$box      = isset( $device[ $bp ] ) && is_array( $device[ $bp ] ) ? $device[ $bp ] : array();
 			$side_out = array();
 			foreach ( array( 'top', 'right', 'bottom', 'left' ) as $side ) {
 				if ( isset( $box[ $side ] ) && is_numeric( $box[ $side ] ) ) {
@@ -1177,7 +1201,7 @@ class Style_Service {
 		}
 
 		// Prefer model patches but keep look defaults for missing keys.
-		$decoded = array_merge( $merged, $decoded );
+		$decoded                     = array_merge( $merged, $decoded );
 		$decoded['sectionPatches']   = array_merge( $merged['sectionPatches'] ?? array(), $decoded['sectionPatches'] ?? array() );
 		$decoded['blockPatches']     = array_merge( $merged['blockPatches'] ?? array(), $decoded['blockPatches'] ?? array() );
 		$decoded['childTextPatches'] = array_merge( $merged['childTextPatches'] ?? array(), $decoded['childTextPatches'] ?? array() );

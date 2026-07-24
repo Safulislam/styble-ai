@@ -28,19 +28,29 @@
 			prompt: 'Hero: Text, Advanced Buttons, image on the right — about World War II with 3 sentences',
 		},
 		{
-			id: 'layout-features',
-			label: __( 'Features', 'styble-ai' ),
-			prompt: 'Three equal feature columns with title and text',
+			id: 'layout-faq',
+			label: __( 'FAQ', 'styble-ai' ),
+			prompt: 'Create a responsive two-column FAQ section. Display 4 benefits about meal kits FAQs in an accordion on the left and a relevant image on the right. Keep the design clean, modern, and mobile-friendly.',
+		},
+		{
+			id: 'layout-tabs',
+			label: __( 'Tabs', 'styble-ai' ),
+			prompt: 'Tabs: Overview, Features, Pricing — about a yoga studio',
+		},
+		{
+			id: 'layout-icon-list',
+			label: __( 'Icon list', 'styble-ai' ),
+			prompt: 'Icon list of 4 benefits about meal kits with Advanced Buttons',
+		},
+		{
+			id: 'layout-cards',
+			label: __( 'Feature cards', 'styble-ai' ),
+			prompt: 'Feature cards: 3 Info Boxes about World War II',
 		},
 		{
 			id: 'layout-cta',
 			label: __( 'CTA band', 'styble-ai' ),
 			prompt: 'Full-width CTA with heading and Advanced Buttons',
-		},
-		{
-			id: 'layout-split',
-			label: __( 'Image left', 'styble-ai' ),
-			prompt: 'Two columns: image left, heading and Advanced Buttons right — about weekend meal kits with 2 sentences',
 		},
 	];
 

@@ -34,7 +34,17 @@ class Mock_Provider implements Provider_Interface {
 	public function complete( array $messages, array $options = array() ) {
 		$task = isset( $options['task'] ) ? (string) $options['task'] : 'content';
 		if ( 'layout' === $task ) {
-			return wp_json_encode( \ShapedPlugin\StybleAI\Services\Layout_Service::hero_fixture() );
+			$prompt = '';
+			$last   = end( $messages );
+			if ( is_array( $last ) && ! empty( $last['content'] ) ) {
+				$decoded = json_decode( (string) $last['content'], true );
+				if ( is_array( $decoded ) && ! empty( $decoded['prompt'] ) ) {
+					$prompt = (string) $decoded['prompt'];
+				} else {
+					$prompt = (string) $last['content'];
+				}
+			}
+			return wp_json_encode( \ShapedPlugin\StybleAI\Services\Layout_Composer::compose( $prompt ) );
 		}
 		if ( 'style' === $task ) {
 			return wp_json_encode( \ShapedPlugin\StybleAI\Services\Style_Service::preset_for_prompt( 'soft' ) );
@@ -67,6 +77,11 @@ class Mock_Provider implements Provider_Interface {
 				\ShapedPlugin\StybleAI\Services\Content_Service::from_prompt( $prompt, $action, $tone, $fields, $current )
 			);
 		}
-		return wp_json_encode( array( 'ok' => true, 'task' => $task ) );
+		return wp_json_encode(
+			array(
+				'ok'   => true,
+				'task' => $task,
+			)
+		);
 	}
 }

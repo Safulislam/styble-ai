@@ -118,6 +118,38 @@ class Prompt_Examples {
 				'prompt' => 'Two columns: image left, heading and Advanced Buttons right',
 				'tip'    => 'Container l-2-40-60 style split',
 			),
+			array(
+				'id'     => 'layout-faq',
+				'intent' => 'layout',
+				'label'  => 'FAQ',
+				'block'  => 'container',
+				'prompt' => 'Create a responsive two-column FAQ section. Display 4 benefits about meal kits FAQs in an accordion on the left and a relevant image on the right. Keep the design clean, modern, and mobile-friendly.',
+				'tip'    => 'Equal columns · Accordion left · image right (or say 60/40)',
+			),
+			array(
+				'id'     => 'layout-tabs',
+				'intent' => 'layout',
+				'label'  => 'Tabs',
+				'block'  => 'container',
+				'prompt' => 'Tabs: Overview, Features, Pricing — about a yoga studio',
+				'tip'    => 'Advanced Tabs · labeled panes',
+			),
+			array(
+				'id'     => 'layout-icon-list',
+				'intent' => 'layout',
+				'label'  => 'Icon list',
+				'block'  => 'container',
+				'prompt' => 'Icon list of 4 benefits about meal kits with Advanced Buttons',
+				'tip'    => 'Heading + Icon List + buttons',
+			),
+			array(
+				'id'     => 'layout-cards',
+				'intent' => 'layout',
+				'label'  => 'Feature cards',
+				'block'  => 'container',
+				'prompt' => 'Feature cards: 3 Info Boxes about World War II',
+				'tip'    => '3 equal columns · Info Box each',
+			),
 		);
 	}
 
@@ -222,7 +254,7 @@ class Prompt_Examples {
 		return array(
 			'general' => 'Short prompts work best. Name the Styble block pieces you want.',
 			'content' => 'Text = main body (advancedTextContent). Subheading = one short line only when you say subheading.',
-			'layout'  => 'Say “image on the right” for 60/40 (text+buttons left, image right). You can also say background/text color in the same prompt.',
+			'layout'  => 'Describe columns, placement (left/right/top), and blocks (FAQ, Tabs, Icon list, image, buttons). Layout adapts to your prompt — not a fixed template.',
 			'style'   => 'Background, text color, padding, margin, and border via prompt. Color also updates Advanced Text / Icon List.',
 			'page'    => 'Landing, About, or Pricing — inserts several Containers.',
 		);

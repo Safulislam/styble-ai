@@ -84,6 +84,34 @@
 			tip: __( 'Full-width Container', 'styble-ai' ),
 		},
 		{
+			id: 'layout-faq',
+			intent: 'layout',
+			label: __( 'FAQ', 'styble-ai' ),
+			prompt: 'Create a responsive two-column FAQ section. Display 4 benefits about meal kits FAQs in an accordion on the left and a relevant image on the right. Keep the design clean, modern, and mobile-friendly.',
+			tip: __( 'Equal columns · accordion + image (or say 60/40)', 'styble-ai' ),
+		},
+		{
+			id: 'layout-tabs',
+			intent: 'layout',
+			label: __( 'Tabs', 'styble-ai' ),
+			prompt: 'Tabs: Overview, Features, Pricing — about a yoga studio',
+			tip: __( 'Advanced Tabs', 'styble-ai' ),
+		},
+		{
+			id: 'layout-icon-list',
+			intent: 'layout',
+			label: __( 'Icon list', 'styble-ai' ),
+			prompt: 'Icon list of 4 benefits about meal kits with Advanced Buttons',
+			tip: __( 'Icon List + buttons', 'styble-ai' ),
+		},
+		{
+			id: 'layout-cards',
+			intent: 'layout',
+			label: __( 'Feature cards', 'styble-ai' ),
+			prompt: 'Feature cards: 3 Info Boxes about World War II',
+			tip: __( '3 Info Boxes', 'styble-ai' ),
+		},
+		{
 			id: 'style-soft',
 			intent: 'style',
 			label: __( 'Soft', 'styble-ai' ),
@@ -112,7 +140,7 @@
 	var PROMPT_TIPS = {
 		general: __( 'Short prompts work best. Name only what you need.', 'styble-ai' ),
 		content: __( 'All copy → Text field. Say “subheading” to add Subheading. CTA → Info Box.', 'styble-ai' ),
-		layout: __( '“Image on the right” = text+buttons left, image right. You can add background/text color in the same prompt.', 'styble-ai' ),
+		layout: __( 'Describe columns, left/right/top placement, and blocks — layout adapts to your prompt.', 'styble-ai' ),
 		style: __( 'Prompt can set background, text color, padding, margin, and border on the section (and Text/icons for color).', 'styble-ai' ),
 		page: __( 'Landing, About, or Pricing — several Containers at once.', 'styble-ai' ),
 	};

@@ -49,7 +49,14 @@ Maps to Advanced Text: `heading` → **Text** (`advancedTextContent`), `subHeadi
 
 Advanced Text block attrs (Styble Pro): `advancedTextContent` (Text, default tag `textHTMLTag: p`), `subHeading` + `subHeadingContent` + `subHeadingHTMLTag` (default `h4`) + `subHeadingPosition` (default `top`). Legacy layout key `headingContent` is accepted and mapped to `advancedTextContent`. Content AI JSON still uses `heading` → Text and `subHeading` → Subheading.
 
-Mock mode returns the hero fixture (`Layout_Service::hero_fixture()`).
+Layouts are **composed from the user prompt** (not a single hardcoded template):
+
+- **Mock / fallback:** `Layout_Composer` analyzes column count, placement (left/right/top), and Styble block kinds, then builds allowlisted JSON.
+- **BYOK:** The model returns the same JSON shape; output is validated. Invalid output falls back to the composer.
+- Nested types: `accordion` (`items[{title,content}]`), `advanced-tabs` (`tabLabels` + `panes`), `icon-list` (`items[{listText}]`), `info-box` (`title`, `description`, `cta`).
+- Copy is enriched from the topic; style cues attach via `Style_Service`.
+
+`Layout_Service::fixture_for_prompt()` delegates to `Layout_Composer::compose()`.
 
 ## style.v1
 

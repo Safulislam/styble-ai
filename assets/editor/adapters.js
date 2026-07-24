@@ -22,6 +22,8 @@
 		'info-box': 'styble/info-box',
 		separator: 'styble/separator',
 		'icon-list': 'styble/icon-list',
+		accordion: 'styble/accordion',
+		'advanced-tabs': 'styble/advanced-tabs',
 	};
 
 	var LAYOUT_ROWS = {
@@ -246,11 +248,23 @@
 					wrap: 'wrap',
 				};
 			case 'advanced-image':
-				return {};
+				return { placeholder: raw.placeholder !== false };
 			case 'separator':
 				return {};
 			case 'info-box':
 				return { layoutType: raw.layoutType || 'layout1' };
+			case 'icon-list':
+				return { layoutType: raw.layoutType || 'style-one' };
+			case 'accordion':
+				return { initialDisplay: raw.initialDisplay || 'open_first', multipleOpen: true };
+			case 'advanced-tabs':
+				return {
+					tabStyle: raw.tabStyle || 'style-1',
+					tabLabels: Array.isArray( raw.tabLabels ) && raw.tabLabels.length
+						? raw.tabLabels.slice( 0, 8 )
+						: [ 'Tab 1', 'Tab 2', 'Tab 3' ],
+					activeTab: 0,
+				};
 			default:
 				return {};
 		}
@@ -276,6 +290,127 @@
 		);
 	}
 
+	/**
+	 * Icon List with list items (optional icon-picker children).
+	 */
+	function createIconListBlock( spec ) {
+		spec = spec || {};
+		var items = Array.isArray( spec.items ) ? spec.items : [];
+		if ( ! items.length ) {
+			items = [ { listText: __( 'List item', 'styble-ai' ) } ];
+		}
+		var children = items.slice( 0, 8 ).map( function ( item ) {
+			return createBlock( 'styble/icon-list-item', {
+				listText: ( item && ( item.listText || item.text ) ) || __( 'List item', 'styble-ai' ),
+			} );
+		} );
+		return createBlock(
+			'styble/icon-list',
+			attrsForBlock( 'icon-list', spec ),
+			children
+		);
+	}
+
+	/**
+	 * Accordion FAQ — items with Advanced Text answers.
+	 */
+	function createAccordionBlock( spec ) {
+		spec = spec || {};
+		var items = Array.isArray( spec.items ) ? spec.items : [];
+		if ( ! items.length ) {
+			items = [ { title: __( 'Question', 'styble-ai' ), content: '' } ];
+		}
+		var children = items.slice( 0, 8 ).map( function ( item, index ) {
+			var title = ( item && ( item.title || item.accordionTitle ) ) || ( __( 'Question', 'styble-ai' ) + ' ' + ( index + 1 ) );
+			var content = ( item && item.content ) || '';
+			var answer = createBlock( 'styble/advanced-text', {
+				advancedTextContent: content,
+				textHTMLTag: 'p',
+				subHeading: false,
+			} );
+			return createBlock(
+				'styble/accordion-item',
+				{
+					accordionTitle: title,
+					keepOpen: index === 0,
+				},
+				[ answer ]
+			);
+		} );
+		return createBlock(
+			'styble/accordion',
+			attrsForBlock( 'accordion', spec ),
+			children
+		);
+	}
+
+	/**
+	 * Advanced Tabs — parent tabLabels + pane inners.
+	 */
+	function createAdvancedTabsBlock( spec ) {
+		spec = spec || {};
+		var labels = Array.isArray( spec.tabLabels ) ? spec.tabLabels.slice( 0, 8 ) : [];
+		if ( ! labels.length ) {
+			labels = [ 'Tab 1', 'Tab 2', 'Tab 3' ];
+		}
+		var panes = Array.isArray( spec.panes ) ? spec.panes : [];
+		var children = labels.map( function ( label, index ) {
+			var pane = panes[ index ] || { blocks: [] };
+			var inners = ( pane.blocks || [] )
+				.map( createLeafBlock )
+				.filter( Boolean )
+				.slice( 0, 8 );
+			if ( ! inners.length ) {
+				inners = [
+					createBlock( 'styble/advanced-text', {
+						advancedTextContent: label,
+						textHTMLTag: 'p',
+						subHeading: false,
+					} ),
+				];
+			}
+			return createBlock( 'styble/advanced-tab-pane', {}, inners );
+		} );
+		return createBlock(
+			'styble/advanced-tabs',
+			attrsForBlock( 'advanced-tabs', Object.assign( {}, spec, { tabLabels: labels } ) ),
+			children
+		);
+	}
+
+	/**
+	 * Info Box layout1 tree for feature-card columns.
+	 */
+	function createInfoBoxBlock( spec ) {
+		spec = spec || {};
+		var title = spec.title || spec.heading || __( 'Feature', 'styble-ai' );
+		var desc = spec.description || spec.subHeading || '';
+		var cta = spec.cta || spec.labelText || __( 'Learn More', 'styble-ai' );
+		var icon = createBlock( 'styble/icon-picker', {
+			featuredIcon: { source: 'icon', iconName: 'star', image: '' },
+		} );
+		var titleBlock = createBlock( 'styble/advanced-text', {
+			className: 'styble-ib-title',
+			advancedTextContent: title,
+			textHTMLTag: 'h3',
+			subHeading: false,
+		} );
+		var descBlock = createBlock( 'styble/advanced-text', {
+			className: 'styble-ib-description',
+			advancedTextContent: desc,
+			textHTMLTag: 'p',
+			subHeading: false,
+		} );
+		var button = createBlock( 'styble/advanced-button', {
+			labelText: cta,
+		} );
+		return createBlock(
+			'styble/info-box',
+			attrsForBlock( 'info-box', spec ),
+			[ icon, titleBlock, descBlock, button ]
+		);
+	}
+
 	function createLeafBlock( spec ) {
 		var type = spec && spec.type;
 		// Map legacy "button" / bare advanced-button → Advanced Buttons group.
@@ -285,6 +420,18 @@
 			type === 'advanced-buttons'
 		) {
 			return createAdvancedButtonsBlock( spec );
+		}
+		if ( type === 'icon-list' ) {
+			return createIconListBlock( spec );
+		}
+		if ( type === 'accordion' ) {
+			return createAccordionBlock( spec );
+		}
+		if ( type === 'advanced-tabs' ) {
+			return createAdvancedTabsBlock( spec );
+		}
+		if ( type === 'info-box' ) {
+			return createInfoBoxBlock( spec );
 		}
 		if ( ! isAllowedType( type ) ) {
 			return null;

@@ -275,9 +275,11 @@ class Content_Service {
 		$work = trim( (string) $work, " \t.,;:—–-" );
 
 		$topic = '';
-		if ( preg_match( '/\babout\s+(.+)$/iu', $work, $m ) ) {
+		if ( preg_match( '/\babout\s+(.+?)(?=\s+faqs?\b|\s+in\s+an?\s+|\s+with\s+\d|\s+on\s+the\s+(?:left|right|top)\b|\s*[—.–]|\s+keep\s+the\b|\s+using\b|$)/iu', $work, $m ) ) {
 			$topic = trim( $m[1] );
-		} elseif ( preg_match( '/\bon\s+(.+)$/iu', $work, $m ) && ! preg_match( '/\bon the right\b/iu', $work ) ) {
+		} elseif ( preg_match( '/\babout\s+(.+)$/iu', $work, $m ) ) {
+			$topic = trim( $m[1] );
+		} elseif ( preg_match( '/\bon\s+(.+)$/iu', $work, $m ) && ! preg_match( '/\bon the (?:right|left|top)\b/iu', $work ) ) {
 			$topic = trim( $m[1] );
 		} elseif ( preg_match( '/[—–-]\s*(?:about\s+)?(.+)$/iu', $work, $m ) ) {
 			$topic = trim( $m[1] );
@@ -322,7 +324,7 @@ class Content_Service {
 	 * @return int 0 if unknown.
 	 */
 	private static function ordinal_to_column( $word ) {
-		$w = strtolower( trim( (string) $word ) );
+		$w   = strtolower( trim( (string) $word ) );
 		$map = array(
 			'first'  => 1,
 			'1st'    => 1,
@@ -498,19 +500,29 @@ class Content_Service {
 			$p
 		);
 		// Leading "Hero:" / "Section:" style labels.
-		$p = preg_replace( '/^(hero|section|layout|cta|features?|landing)\s*:\s*/iu', '', $p );
+		$p        = preg_replace( '/^(hero|section|layout|cta|features?|landing|faq|tabs?|accordion)\s*:\s*/iu', '', $p );
 		$patterns = array(
 			'/\badvanced\s+buttons?\b/iu',
 			'/\badvanced\s+text\b/iu',
-			'/\binfo\s*box\b/iu',
-			'/\b(image|img|photo)\s+on\s+the\s+(right|left|top)\b/iu',
-			'/\b(on\s+the\s+)?(right|left|top)\s+(image|img|photo)\b/iu',
+			'/\badvanced\s+tabs?\b/iu',
+			'/\bicon\s*list\b/iu',
+			'/\binfo\s*box(?:es)?\b/iu',
+			'/\b(faq|faqs|accordion|checklist)\b/iu',
+			'/\bfeature\s+cards?\b/iu',
+			'/\b(responsive|two[-\s]?column|2[-\s]?col|mobile[-\s]?friendly)\b/iu',
+			'/\b(image|img|photo|picture|visual)\s+(on\s+the\s+)?(right|left|top)\b/iu',
+			'/\b(on\s+the\s+)?(right|left|top)\s+(image|img|photo|picture)\b/iu',
+			'/\b(accordion|tabs?|list)\s+on\s+the\s+(left|right)\b/iu',
+			'/\bon\s+the\s+(left|right|top)\b/iu',
+			'/\bkeep\s+the\s+design\b.*$/iu',
+			'/\b(clean|modern|minimal)\b/iu',
 			'/\b(background|bg|text|heading|border)\s+(will\s+be|should\s+be|to|:|=|be)\s+\S+/iu',
 			'/\b(blue|sky|navy|red|green|white|black|gray|grey)\s+(background|bg|text|color)\b/iu',
+			'/\b(?:with|display|show)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(questions?|faqs?|items?|benefits?|tabs?|points?)\b/iu',
 			'/\bfull[-\s]?width\b/iu',
 			'/\b(two|2|three|3|four|4)\s+columns?\b/iu',
 			'/\bequal\s+(feature\s+)?columns?\b/iu',
-			'/\b(heading|headline|title|subheading|sub[-\s]?head|subtitle|copy|text|description|tagline|cta|button|buttons|hero|section|layout)\b/iu',
+			'/\b(heading|headline|title|subheading|sub[-\s]?head|subtitle|copy|text|description|tagline|cta|button|buttons|hero|section|layout|design)\b/iu',
 		);
 		foreach ( $patterns as $rx ) {
 			$p = preg_replace( $rx, ' ', $p );
@@ -568,6 +580,16 @@ class Content_Service {
 			return $map[ $word ];
 		}
 		return max( 0, (int) $word );
+	}
+
+	/**
+	 * Public wrapper for layout recipe counts.
+	 *
+	 * @param string $word Digit or word.
+	 * @return int
+	 */
+	public static function number_word_to_int_public( $word ) {
+		return self::number_word_to_int( $word );
 	}
 
 	/**
@@ -661,28 +683,29 @@ class Content_Service {
 	}
 
 	/**
-	 * Replace placeholder copy inside a layout tree using the prompt.
+	 * Fill layout text fields from the prompt topic.
 	 *
-	 * @param array<string, mixed> $layout Layout JSON.
-	 * @param string               $prompt Prompt.
-	 * @param string               $tone   Tone.
+	 * @param array<string, mixed> $layout     Layout.
+	 * @param string               $prompt     Prompt.
+	 * @param string               $tone       Tone.
+	 * @param bool                 $only_empty When true, keep non-empty model copy (LLM path).
 	 * @return array<string, mixed>
 	 */
-	public static function enrich_layout_copy( array $layout, $prompt, $tone = 'professional' ) {
+	public static function enrich_layout_copy( array $layout, $prompt, $tone = 'professional', $only_empty = false ) {
 		$prompt = self::clean_prompt( $prompt );
 		if ( '' === $prompt ) {
 			return $layout;
 		}
 
-		$tone      = in_array( $tone, self::TONES, true ) ? $tone : 'professional';
-		$wants_sub = (bool) preg_match( '/\b(sub[-\s]?heading|sub[-\s]?head|subtitle|sub[-\s]?title)\b/i', $prompt );
-		$parsed    = self::parse_prompt( $prompt );
-		$topic     = $parsed['topic'] ? $parsed['topic'] : $prompt;
-		$columns   = isset( $layout['columns'] ) && is_array( $layout['columns'] ) ? $layout['columns'] : array();
-		$col_total = max( 1, count( $columns ) );
+		$tone       = in_array( $tone, self::TONES, true ) ? $tone : 'professional';
+		$wants_sub  = (bool) preg_match( '/\b(sub[-\s]?heading|sub[-\s]?head|subtitle|sub[-\s]?title)\b/i', $prompt );
+		$parsed     = self::parse_prompt( $prompt );
+		$topic      = $parsed['topic'] ? $parsed['topic'] : $prompt;
+		$columns    = isset( $layout['columns'] ) && is_array( $layout['columns'] ) ? $layout['columns'] : array();
+		$col_total  = max( 1, count( $columns ) );
 		$col_counts = self::column_sentence_counts( $prompt, $col_total );
-		$out_cols  = array();
-		$col_i     = 0;
+		$out_cols   = array();
+		$col_i      = 0;
 
 		foreach ( $columns as $col ) {
 			++$col_i;
@@ -706,6 +729,11 @@ class Content_Service {
 				}
 				$type = isset( $block['type'] ) ? sanitize_key( (string) $block['type'] ) : '';
 				if ( 'advanced-text' === $type ) {
+					$existing = isset( $block['advancedTextContent'] ) ? trim( wp_strip_all_tags( (string) $block['advancedTextContent'] ) ) : '';
+					if ( $only_empty && '' !== $existing && ! self::is_layout_placeholder_text( $existing ) ) {
+						$blocks[] = $block;
+						continue;
+					}
 					++$text_in_col;
 					$n = $n_for_col;
 					if ( $text_total > 1 && 1 === $text_in_col ) {
@@ -743,11 +771,22 @@ class Content_Service {
 					}
 					$block['textHTMLTag'] = self::text_tag_from_prompt( $prompt );
 				} elseif ( in_array( $type, array( 'advanced-button', 'advanced-buttons', 'button' ), true ) ) {
-					$fields = self::from_prompt( $prompt, 'generate', $tone, array( 'cta' ), array() );
-					if ( ! empty( $fields['cta'] ) ) {
-						$block['labelText'] = $fields['cta'];
+					$existing_cta = isset( $block['labelText'] ) ? trim( (string) $block['labelText'] ) : '';
+					if ( ! ( $only_empty && '' !== $existing_cta && ! self::is_layout_placeholder_text( $existing_cta ) ) ) {
+						$fields = self::from_prompt( $prompt, 'generate', $tone, array( 'cta' ), array() );
+						if ( ! empty( $fields['cta'] ) ) {
+							$block['labelText'] = $fields['cta'];
+						}
 					}
 					$block['type'] = 'advanced-buttons';
+				} elseif ( 'icon-list' === $type ) {
+					$block = self::enrich_icon_list_block( $block, $topic, $tone, $only_empty );
+				} elseif ( 'accordion' === $type ) {
+					$block = self::enrich_accordion_block( $block, $topic, $tone, $only_empty );
+				} elseif ( 'advanced-tabs' === $type ) {
+					$block = self::enrich_tabs_block( $block, $topic, $tone, $prompt, $only_empty );
+				} elseif ( 'info-box' === $type ) {
+					$block = self::enrich_info_box_block( $block, $topic, $tone, $col_i, $only_empty );
 				}
 				$blocks[] = $block;
 			}
@@ -756,6 +795,180 @@ class Content_Service {
 
 		$layout['columns'] = $out_cols;
 		return $layout;
+	}
+
+	/**
+	 * Whether text looks like a composer / fixture placeholder.
+	 *
+	 * @param string $text Text.
+	 * @return bool
+	 */
+	private static function is_layout_placeholder_text( $text ) {
+		$t = strtolower( trim( (string) $text ) );
+		if ( '' === $t ) {
+			return true;
+		}
+		return (bool) preg_match(
+			'/^(section title|content|learn more|get started|question\s*\d*|answer\s*\d*|benefit\s*\d*|feature(\s+(one|two|three))?|why choose us|frequently asked|explore the topics|build faster with styble|short description)/i',
+			$t
+		);
+	}
+
+	/**
+	 * Fill icon-list item texts from topic.
+	 *
+	 * @param array<string, mixed> $block      Block.
+	 * @param string               $topic      Topic.
+	 * @param string               $tone       Tone.
+	 * @param bool                 $only_empty Skip filled items.
+	 * @return array<string, mixed>
+	 */
+	private static function enrich_icon_list_block( array $block, $topic, $tone, $only_empty = false ) {
+		$items_in = isset( $block['items'] ) && is_array( $block['items'] ) ? $block['items'] : array();
+		$items    = array();
+		$i        = 0;
+		foreach ( $items_in as $item ) {
+			++$i;
+			$existing = isset( $item['listText'] ) ? trim( (string) $item['listText'] ) : '';
+			if ( $only_empty && '' !== $existing && ! self::is_layout_placeholder_text( $existing ) ) {
+				$items[] = array( 'listText' => $existing );
+				continue;
+			}
+			$focus   = self::column_focus( $topic, $i );
+			$line    = self::compose_title( $topic . ' — ' . $focus );
+			$items[] = array( 'listText' => self::truncate_words( $line, 56 ) );
+		}
+		if ( empty( $items ) ) {
+			$items[] = array( 'listText' => self::compose_title( $topic ) );
+		}
+		$block['items'] = $items;
+		unset( $tone );
+		return $block;
+	}
+
+	/**
+	 * Fill accordion FAQ titles + answers.
+	 *
+	 * @param array<string, mixed> $block      Block.
+	 * @param string               $topic      Topic.
+	 * @param string               $tone       Tone.
+	 * @param bool                 $only_empty Skip filled items.
+	 * @return array<string, mixed>
+	 */
+	private static function enrich_accordion_block( array $block, $topic, $tone, $only_empty = false ) {
+		$items_in = isset( $block['items'] ) && is_array( $block['items'] ) ? $block['items'] : array();
+		$items    = array();
+		$i        = 0;
+		$starters = array( 'What is', 'How does', 'Why choose', 'When should', 'Who can use', 'Where can I', 'Can I', 'Do you' );
+		foreach ( $items_in as $item ) {
+			++$i;
+			$ex_title = isset( $item['title'] ) ? trim( (string) $item['title'] ) : '';
+			$ex_body  = isset( $item['content'] ) ? trim( wp_strip_all_tags( (string) $item['content'] ) ) : '';
+			if ( $only_empty && '' !== $ex_title && ! self::is_layout_placeholder_text( $ex_title ) && '' !== $ex_body && ! self::is_layout_placeholder_text( $ex_body ) ) {
+				$items[] = array(
+					'title'   => $ex_title,
+					'content' => $ex_body,
+				);
+				continue;
+			}
+			$focus   = self::column_focus( $topic, $i );
+			$q       = $starters[ ( $i - 1 ) % count( $starters ) ] . ' ' . lcfirst( self::compose_title( $focus ) ) . '?';
+			$a       = self::compose_sentences( $topic, 2, $tone, $i, $focus );
+			$items[] = array(
+				'title'   => self::truncate_words( $q, 72 ),
+				'content' => $a,
+			);
+		}
+		if ( empty( $items ) ) {
+			$items[] = array(
+				'title'   => 'What should I know about ' . lcfirst( self::compose_title( $topic ) ) . '?',
+				'content' => self::compose_sentences( $topic, 2, $tone ),
+			);
+		}
+		$block['items'] = $items;
+		return $block;
+	}
+
+	/**
+	 * Fill tab pane copy (keep explicit labels when provided).
+	 *
+	 * @param array<string, mixed> $block      Block.
+	 * @param string               $topic      Topic.
+	 * @param string               $tone       Tone.
+	 * @param string               $prompt     Prompt.
+	 * @param bool                 $only_empty Skip filled panes.
+	 * @return array<string, mixed>
+	 */
+	private static function enrich_tabs_block( array $block, $topic, $tone, $prompt, $only_empty = false ) {
+		$labels    = isset( $block['tabLabels'] ) && is_array( $block['tabLabels'] ) ? $block['tabLabels'] : array();
+		$panes     = isset( $block['panes'] ) && is_array( $block['panes'] ) ? $block['panes'] : array();
+		$out_panes = array();
+		foreach ( $labels as $idx => $label ) {
+			$label     = sanitize_text_field( (string) $label );
+			$pane      = isset( $panes[ $idx ] ) && is_array( $panes[ $idx ] ) ? $panes[ $idx ] : array( 'blocks' => array() );
+			$inner     = isset( $pane['blocks'] ) && is_array( $pane['blocks'] ) ? $pane['blocks'] : array();
+			$body      = self::compose_sentences( $topic, 2, $tone, $idx + 1, $label );
+			$has_text  = false;
+			$new_inner = array();
+			foreach ( $inner as $ib ) {
+				if ( ! is_array( $ib ) ) {
+					continue;
+				}
+				if ( 'advanced-text' === sanitize_key( (string) ( $ib['type'] ?? '' ) ) ) {
+					$existing = isset( $ib['advancedTextContent'] ) ? trim( wp_strip_all_tags( (string) $ib['advancedTextContent'] ) ) : '';
+					if ( ! ( $only_empty && '' !== $existing && ! self::is_layout_placeholder_text( $existing ) ) ) {
+						$ib['advancedTextContent'] = $body;
+					}
+					$ib['subHeading']  = false;
+					$ib['textHTMLTag'] = 'p';
+					$has_text          = true;
+				}
+				$new_inner[] = $ib;
+			}
+			if ( ! $has_text ) {
+				$new_inner[] = array(
+					'type'                => 'advanced-text',
+					'advancedTextContent' => $body,
+					'textHTMLTag'         => 'p',
+					'subHeading'          => false,
+				);
+			}
+			$out_panes[] = array( 'blocks' => $new_inner );
+		}
+		$block['tabLabels'] = $labels;
+		$block['panes']     = $out_panes;
+		unset( $prompt );
+		return $block;
+	}
+
+	/**
+	 * Fill info-box title / description / CTA for feature cards.
+	 *
+	 * @param array<string, mixed> $block      Block.
+	 * @param string               $topic      Topic.
+	 * @param string               $tone       Tone.
+	 * @param int                  $col_i      Column index.
+	 * @param bool                 $only_empty Skip filled fields.
+	 * @return array<string, mixed>
+	 */
+	private static function enrich_info_box_block( array $block, $topic, $tone, $col_i, $only_empty = false ) {
+		$focus = self::column_focus( $topic, (int) $col_i );
+		$title = isset( $block['title'] ) ? trim( (string) $block['title'] ) : '';
+		$desc  = isset( $block['description'] ) ? trim( wp_strip_all_tags( (string) $block['description'] ) ) : '';
+		$cta   = isset( $block['cta'] ) ? trim( (string) $block['cta'] ) : '';
+
+		if ( ! ( $only_empty && '' !== $title && ! self::is_layout_placeholder_text( $title ) ) ) {
+			$block['title'] = self::truncate_words( self::compose_title( $focus ), 48 );
+		}
+		if ( ! ( $only_empty && '' !== $desc && ! self::is_layout_placeholder_text( $desc ) ) ) {
+			$block['description'] = self::compose_sentences( $topic, 2, $tone, $col_i, $focus );
+		}
+		if ( ! ( $only_empty && '' !== $cta && ! self::is_layout_placeholder_text( $cta ) ) ) {
+			$cta_fields   = self::from_prompt( $topic, 'generate', $tone, array( 'cta' ), array() );
+			$block['cta'] = ! empty( $cta_fields['cta'] ) ? $cta_fields['cta'] : 'Learn more';
+		}
+		$block['layoutType'] = isset( $block['layoutType'] ) ? $block['layoutType'] : 'layout1';
+		return $block;
 	}
 
 	/**
@@ -921,8 +1134,8 @@ class Content_Service {
 		}
 		mt_srand( $seed );
 		for ( $i = $total - 1; $i > 0; $i-- ) {
-			$j = mt_rand( 0, $i );
-			$tmp = $work[ $i ];
+			$j          = mt_rand( 0, $i );
+			$tmp        = $work[ $i ];
 			$work[ $i ] = $work[ $j ];
 			$work[ $j ] = $tmp;
 		}
@@ -1207,15 +1420,15 @@ class Content_Service {
 	 * @return string
 	 */
 	private static function apply_tone_prefix( $text, $tone ) {
-		$text = trim( $text );
-		$text = preg_replace( '/^(Friendly note:|Quick take:|Bold take:|Pro tip:)\s*/i', '', $text );
+		$text     = trim( $text );
+		$text     = preg_replace( '/^(Friendly note:|Quick take:|Bold take:|Pro tip:)\s*/i', '', $text );
 		$prefixes = array(
 			'professional' => '',
 			'casual'       => 'Quick take: ',
 			'bold'         => 'Bold take: ',
 			'friendly'     => 'Friendly note: ',
 		);
-		$prefix = isset( $prefixes[ $tone ] ) ? $prefixes[ $tone ] : '';
+		$prefix   = isset( $prefixes[ $tone ] ) ? $prefixes[ $tone ] : '';
 		return $prefix . $text;
 	}
 

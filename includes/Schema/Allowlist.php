@@ -16,6 +16,7 @@ class Allowlist {
 
 	const MAX_COLUMNS        = 6;
 	const MAX_BLOCKS_PER_COL = 8;
+	const MAX_NESTED_ITEMS   = 8;
 	const MAX_SECTIONS       = 8;
 	const MAX_PROMPT_LEN     = 2000;
 
@@ -58,6 +59,8 @@ class Allowlist {
 			'info-box'         => 'styble/info-box',
 			'separator'        => 'styble/separator',
 			'icon-list'        => 'styble/icon-list',
+			'accordion'        => 'styble/accordion',
+			'advanced-tabs'    => 'styble/advanced-tabs',
 		);
 	}
 
