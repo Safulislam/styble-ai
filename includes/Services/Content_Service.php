@@ -105,12 +105,14 @@ class Content_Service {
 		}
 
 		$topic  = self::topic_from_prompt( $prompt );
+		$limits = self::parse_prompt( $prompt );
 		$system = 'You write short marketing copy for WordPress Styble blocks. Reply with JSON only. '
 			. 'Keys must be exactly a subset of: ' . implode( ', ', $fields ) . '. '
 			. 'Styble Advanced Text: "heading" = Text (advancedTextContent). "subHeading" = Subheading only when requested. '
-			. 'CRITICAL: If subHeading is in the keys, subHeading must be ONE short line and heading holds the full body / N sentences. '
-			. 'If subHeading is NOT in the keys, put ALL sentences in "heading". Never invent a subheading. '
+			. 'CRITICAL: If subHeading is in the keys, subHeading must be ONE short line and heading holds the full body. '
+			. 'If subHeading is NOT in the keys, put ALL body copy in "heading". Never invent a subheading. '
 			. 'CRITICAL: Base EVERY string on the TOPIC, not the layout instructions. '
+			. 'Fulfill writing limits exactly when provided: sentences, words, paragraphs, characters. '
 			. 'Never copy the user prompt. Ignore words like Hero, Advanced Buttons, image on the right — those are layout only. '
 			. 'Never use placeholder brands like Styble, Acme, or generic “Build faster” filler unless the prompt asks for them. '
 			. 'No markdown.';
@@ -121,14 +123,21 @@ class Content_Service {
 			'locale'  => $locale,
 			'prompt'  => $prompt,
 			'topic'   => $topic,
+			'limits'  => array(
+				'sentences'  => (int) ( $limits['sentence_count'] ?? 0 ),
+				'words'      => (int) ( $limits['word_count'] ?? 0 ),
+				'paragraphs' => (int) ( $limits['paragraph_count'] ?? 0 ),
+				'characters' => (int) ( $limits['character_count'] ?? 0 ),
+				'form'       => (string) ( $limits['form'] ?? '' ),
+			),
 			'fields'  => $fields,
 			'current' => $excerpt,
 			'rules'   => array(
-				'generate' => 'Write original copy ABOUT the topic. If only heading is requested, put all body text in heading. subHeading only when listed in fields.',
-				'rewrite'  => 'Rewrite current toward the prompt topic and tone.',
-				'shorten'  => 'Shorten while staying on the prompt topic.',
-				'expand'   => 'Expand while staying on the prompt topic.',
-				'tone'     => 'Restyle to tone; keep the prompt topic.',
+				'generate' => 'Write original copy ABOUT the topic. Honor limits.words / limits.sentences / limits.paragraphs / limits.characters when > 0. If only heading is requested, put all body text in heading.',
+				'rewrite'  => 'Rewrite current toward the prompt topic and tone; keep limits.',
+				'shorten'  => 'Shorten while staying on the prompt topic; respect word/character limits.',
+				'expand'   => 'Expand while staying on the prompt topic; respect max word/character limits.',
+				'tone'     => 'Restyle to tone; keep the prompt topic and limits.',
 			),
 		);
 
@@ -166,7 +175,63 @@ class Content_Service {
 			return self::from_prompt( $prompt, $action, $tone, $fields, $excerpt );
 		}
 
+		// Always enforce word / character / sentence limits from the prompt (LLM may ignore them).
+		return self::enforce_prompt_limits( $out, $prompt, $tone );
+	}
+
+	/**
+	 * Re-apply parsed word/character/sentence limits onto generated fields.
+	 *
+	 * @param array<string, string> $out    Fields.
+	 * @param string                $prompt Prompt.
+	 * @param string                $tone   Tone.
+	 * @return array<string, string>
+	 */
+	public static function enforce_prompt_limits( array $out, $prompt, $tone = 'professional' ) {
+		$parsed = self::parse_prompt( $prompt );
+		$has    = ( ! empty( $parsed['word_count'] ) || ! empty( $parsed['character_count'] ) || ! empty( $parsed['sentence_count'] ) || ! empty( $parsed['paragraph_count'] ) );
+		if ( ! $has ) {
+			return $out;
+		}
+		$topic = $parsed['topic'] ? $parsed['topic'] : self::topic_from_prompt( $prompt );
+		foreach ( array( 'heading', 'description', 'title' ) as $key ) {
+			if ( empty( $out[ $key ] ) ) {
+				continue;
+			}
+			// Rebuild body fields to exact limits; keep short titles unless they are the only body.
+			if ( 'title' === $key && ! empty( $out['heading'] ) ) {
+				continue;
+			}
+			$seed        = (string) $out[ $key ];
+			$out[ $key ] = self::compose_for_limits( $topic, $parsed, $tone, 0, '', 'generate' );
+			// If compose produced empty, fall back to fitting the LLM seed.
+			if ( '' === trim( $out[ $key ] ) ) {
+				$out[ $key ] = self::fit_text_to_parsed_limits( $seed, $parsed, $topic, $tone );
+			}
+		}
 		return $out;
+	}
+
+	/**
+	 * Fit existing text to parsed limits (exact words / chars).
+	 *
+	 * @param string               $text   Seed.
+	 * @param array<string, mixed> $parsed Limits.
+	 * @param string               $topic  Topic.
+	 * @param string               $tone   Tone.
+	 * @return string
+	 */
+	private static function fit_text_to_parsed_limits( $text, array $parsed, $topic, $tone ) {
+		$text  = trim( (string) $text );
+		$words = isset( $parsed['word_count'] ) ? (int) $parsed['word_count'] : 0;
+		$chars = isset( $parsed['character_count'] ) ? (int) $parsed['character_count'] : 0;
+		if ( $words > 0 ) {
+			$text = self::fit_to_word_count( $text, $words, $topic, $tone );
+		}
+		if ( $chars > 0 ) {
+			$text = self::fit_to_character_count( $text, $chars, $topic, $tone );
+		}
+		return $text;
 	}
 
 	/**
@@ -237,45 +302,140 @@ class Content_Service {
 	}
 
 	/**
-	 * Parse structured prompts like:
-	 * "Hero: … about World War II with ten sentences"
-	 * "… 10 sentences in first column and second and third column will be 5 sentence"
+	 * Parse structured prompts for topic + writing limits.
+	 * Supports sentences, words, paragraphs, characters — not only "N sentences".
+	 *
+	 * Examples:
+	 * - "write a paragraph about Bangladesh independence within fifty words"
+	 * - "Hero: Text about WWII with 3 sentences"
+	 * - "about meal kits in 120 characters"
 	 *
 	 * @param string $prompt Prompt.
-	 * @return array{topic:string,sentence_count:int,raw:string}
+	 * @return array{
+	 *   topic:string,
+	 *   sentence_count:int,
+	 *   word_count:int,
+	 *   paragraph_count:int,
+	 *   character_count:int,
+	 *   form:string,
+	 *   raw:string
+	 * }
 	 */
 	public static function parse_prompt( $prompt ) {
 		$raw = self::clean_prompt( $prompt );
 		$raw = preg_replace( '/\s*Design:\s*.+$/iu', '', $raw );
 		$raw = trim( (string) $raw );
 
-		$sentence_count = 0;
-		if ( preg_match( '/\bwith\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+sentences?\b/iu', $raw, $m ) ) {
-			$sentence_count = self::number_word_to_int( $m[1] );
-		}
-		$sentence_count = max( 0, min( 10, $sentence_count ) );
+		$num = self::count_token_re();
 
-		$work = $raw;
-		// Drop per-column / every-column sentence instructions before topic extract.
-		$work = preg_replace(
-			'/\bwith\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+sentences?\s+in\s+(?:the\s+)?(?:first|1st|second|2nd|third|3rd|fourth|4th|\d+|every).*$/iu',
+		$sentence_count  = 0;
+		$word_count      = 0;
+		$paragraph_count = 0;
+		$character_count = 0;
+		$form            = '';
+
+		if ( preg_match( '/\b(paragraphs?|para)\b/iu', $raw ) ) {
+			$form = 'paragraph';
+		} elseif ( preg_match( '/\b(sentences?)\b/iu', $raw ) ) {
+			$form = 'sentences';
+		} elseif ( preg_match( '/\b(short\s+)?(phrase|headline|title|tagline)\b/iu', $raw ) ) {
+			$form = 'title';
+		}
+
+		// Slash compounds first: "in 80 characters/words", "80 words/chars".
+		// Prefer words when both are named (paragraph-scale); characters only when chars-only.
+		if ( preg_match(
+			'/\b(?:within|under|max(?:imum)?|up\s+to|no\s+more\s+than|at\s+most|about|around|in)\s+' . $num . '\s+(?:char(?:acter)?s?\s*\/\s*words?|words?\s*\/\s*char(?:acter)?s?)\b/iu',
+			$raw,
+			$m
+		) || preg_match(
+			'/\b' . $num . '\s+(?:char(?:acter)?s?\s*\/\s*words?|words?\s*\/\s*char(?:acter)?s?)\b/iu',
+			$raw,
+			$m
+		) ) {
+			$n = self::number_word_to_int( preg_replace( '/[-\s]+/', ' ', $m[1] ) );
+			// Paragraph / body copy → word budget; tiny numbers still ok as words.
+			$word_count = max( 1, min( 500, $n ) );
+		}
+
+		if ( $word_count < 1 && (
+			preg_match( '/\b(?:within|under|max(?:imum)?|up\s+to|no\s+more\s+than|at\s+most|about|around|approx(?:imately)?|in)\s+' . $num . '\s+words?\b/iu', $raw, $m )
+			|| preg_match( '/\b' . $num . '\s+words?\s+(?:max|maximum|limit|or\s+less|max\.?)\b/iu', $raw, $m )
+			|| preg_match( '/\b(?:write|keep|limit(?:\s+to)?|use)\s+' . $num . '\s+words?\b/iu', $raw, $m )
+			|| preg_match( '/\b' . $num . '\s*-?\s*word\b/iu', $raw, $m )
+		) ) {
+			$word_count = max( 1, min( 500, self::number_word_to_int( preg_replace( '/[-\s]+/', ' ', $m[1] ) ) ) );
+		}
+
+		// Characters only when not already resolved via slash → words.
+		if ( $word_count < 1 && (
+			preg_match( '/\b(?:within|under|max(?:imum)?|up\s+to|no\s+more\s+than|at\s+most|about|in)\s+' . $num . '\s+char(?:acter)?s?\b/iu', $raw, $m )
+			|| preg_match( '/\b' . $num . '\s+char(?:acter)?s?\b/iu', $raw, $m )
+		) ) {
+			$character_count = max( 10, min( 2000, self::number_word_to_int( preg_replace( '/[-\s]+/', ' ', $m[1] ) ) ) );
+		}
+
+		if ( preg_match( '/\bwith\s+' . $num . '\s+sentences?\b/iu', $raw, $m )
+			|| preg_match( '/\b(?:in|of|exactly|just|only)\s+' . $num . '\s+sentences?\b/iu', $raw, $m )
+			|| preg_match( '/\bwrite\s+' . $num . '\s+sentences?\b/iu', $raw, $m )
+			|| preg_match( '/\b' . $num . '\s+sentences?\b/iu', $raw, $m )
+		) {
+			$sentence_count = max( 1, min( 20, self::number_word_to_int( preg_replace( '/[-\s]+/', ' ', $m[1] ) ) ) );
+			if ( '' === $form ) {
+				$form = 'sentences';
+			}
+		}
+
+		if ( preg_match( '/\b(?:write\s+)?(?:a|an|one)\s+paragraphs?\b/iu', $raw ) ) {
+			$paragraph_count = 1;
+			$form            = 'paragraph';
+		} elseif ( preg_match( '/\b(?:write|in|with)\s+' . $num . '\s+paragraphs?\b/iu', $raw, $m )
+			|| preg_match( '/\b' . $num . '\s+paragraphs?\b/iu', $raw, $m )
+		) {
+			$paragraph_count = max( 1, min( 6, self::number_word_to_int( preg_replace( '/[-\s]+/', ' ', $m[1] ) ) ) );
+			$form            = 'paragraph';
+		}
+
+		$work   = $raw;
+		$work   = preg_replace(
+			'/\bwith\s+' . $num . '\s+sentences?\s+in\s+(?:the\s+)?(?:first|1st|second|2nd|third|3rd|fourth|4th|\d+|every).*$/iu',
 			'',
 			$work
 		);
-		$work = preg_replace(
-			'/\b(?:and\s+)?(?:the\s+)?(?:first|1st|second|2nd|third|3rd|fourth|4th|\d+)(?:\s*,\s*|\s+and\s+(?:the\s+)?)+\s*columns?\s+(?:will\s+be|with|get|:)\s*(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+sentences?\b/iu',
+		$work   = preg_replace(
+			'/\b(?:and\s+)?(?:the\s+)?(?:first|1st|second|2nd|third|3rd|fourth|4th|\d+)(?:\s*,\s*|\s+and\s+(?:the\s+)?)+\s*columns?\s+(?:will\s+be|with|get|:)\s*' . $num . '\s+sentences?\b/iu',
 			'',
 			$work
 		);
-		$work = preg_replace(
-			'/\bwith\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+sentences?\b/iu',
-			'',
-			$work
+		$strips = array(
+			// Slash compounds before single-unit strips.
+			'/\b(?:within|under|max(?:imum)?|up\s+to|no\s+more\s+than|at\s+most|about|around|in)\s+' . $num . '\s+(?:char(?:acter)?s?\s*\/\s*words?|words?\s*\/\s*char(?:acter)?s?)\b/iu',
+			'/\b' . $num . '\s+(?:char(?:acter)?s?\s*\/\s*words?|words?\s*\/\s*char(?:acter)?s?)\b/iu',
+			'/\b(?:within|under|max(?:imum)?|up\s+to|no\s+more\s+than|at\s+most|about|around|approx(?:imately)?|in)\s+' . $num . '\s+words?\b/iu',
+			'/\b' . $num . '\s+words?\s+(?:max|maximum|limit|or\s+less)\b/iu',
+			'/\b(?:write|keep|limit(?:\s+to)?|use)\s+' . $num . '\s+words?\b/iu',
+			'/\b' . $num . '\s*-?\s*word\b/iu',
+			'/\b(?:within|under|max(?:imum)?|up\s+to|no\s+more\s+than|at\s+most|about|in)\s+' . $num . '\s+char(?:acter)?s?\b/iu',
+			'/\b' . $num . '\s+char(?:acter)?s?\b/iu',
+			'/\bwith\s+' . $num . '\s+sentences?\b/iu',
+			'/\b(?:in|of|exactly|just|only)\s+' . $num . '\s+sentences?\b/iu',
+			'/\bwrite\s+' . $num . '\s+sentences?\b/iu',
+			'/\b' . $num . '\s+sentences?\b/iu',
+			'/\b(?:write\s+)?(?:a|an|one)\s+paragraphs?\b/iu',
+			'/\b(?:write|in|with)\s+' . $num . '\s+paragraphs?\b/iu',
+			'/\b' . $num . '\s+paragraphs?\b/iu',
+			'/\bwrite\s+(?:me\s+)?(?:a|an|some|the)\s+/iu',
+			'/\bplease\s+/iu',
+			'/\/\s*(?:words?|char(?:acter)?s?)\b/iu',
 		);
-		$work = trim( (string) $work, " \t.,;:—–-" );
+		foreach ( $strips as $re ) {
+			$work = preg_replace( $re, ' ', $work );
+		}
+		$work = preg_replace( '/\s+/u', ' ', (string) $work );
+		$work = trim( (string) $work, " \t.,;:—–-/" );
 
 		$topic = '';
-		if ( preg_match( '/\babout\s+(.+?)(?=\s+faqs?\b|\s+in\s+an?\s+|\s+with\s+\d|\s+on\s+the\s+(?:left|right|top)\b|\s*[—.–]|\s+keep\s+the\b|\s+using\b|$)/iu', $work, $m ) ) {
+		if ( preg_match( '/\babout\s+(.+?)(?=\s+faqs?\b|\s+in\s+(?:an?\s+|\d+)|\s+with\s+\d|\s+within\b|\s+under\b|\s+on\s+the\s+(?:left|right|top)\b|\s*[—.–]|\s+keep\s+the\b|\s+using\b|$)/iu', $work, $m ) ) {
 			$topic = trim( $m[1] );
 		} elseif ( preg_match( '/\babout\s+(.+)$/iu', $work, $m ) ) {
 			$topic = trim( $m[1] );
@@ -289,7 +449,6 @@ class Content_Service {
 
 		$topic = preg_replace( '/\s+focusing on\s+.+$/iu', '', (string) $topic );
 		$topic = preg_replace( '/\s+—\s*column\s+\d+.*$/iu', '', (string) $topic );
-		// Drop style instructions that trailed "about …".
 		$topic = preg_replace(
 			'/\b(?:background|bg|text|heading|border|color)\s+(?:will\s+be|should\s+be|to|:|=|be)\s+.+$/iu',
 			'',
@@ -300,7 +459,11 @@ class Content_Service {
 			'',
 			(string) $topic
 		);
-		$topic = trim( (string) $topic );
+		$topic = preg_replace( '/^(?:a|an|the|some)\s+(?:short\s+)?(?:paragraph|sentence|text|copy|article)\s+/iu', '', (string) $topic );
+		// Leftover limit crumbs: "/words", "80 words", trailing slashes.
+		$topic = preg_replace( '/(?:^|\s)\/?\s*(?:words?|char(?:acter)?s?)\s*$/iu', '', (string) $topic );
+		$topic = preg_replace( '/\s+' . $num . '\s*$/iu', '', (string) $topic );
+		$topic = trim( (string) $topic, " \t.,;:—–-/" );
 
 		$topic = self::strip_layout_vocab( $topic );
 		$topic = self::normalize_topic( $topic );
@@ -311,9 +474,13 @@ class Content_Service {
 		}
 
 		return array(
-			'topic'          => $topic,
-			'sentence_count' => $sentence_count,
-			'raw'            => $raw,
+			'topic'           => $topic,
+			'sentence_count'  => $sentence_count,
+			'word_count'      => $word_count,
+			'paragraph_count' => $paragraph_count,
+			'character_count' => $character_count,
+			'form'            => $form,
+			'raw'             => $raw,
 		);
 	}
 
@@ -553,33 +720,80 @@ class Content_Service {
 			|| preg_match( '/\bww\s*i\b/i', $lower ) ) {
 			return 'World War I';
 		}
+		if ( preg_match( '/\bbangladesh\b.*\b(independence|liberation|1971)\b|\b(independence|liberation)\b.*\bbangladesh\b/i', $lower )
+			|| preg_match( '/\bbangladeshi?\s+independence\b/i', $lower ) ) {
+			return 'Bangladesh independence';
+		}
 		return self::sentence_case( $t );
 	}
 
 	/**
-	 * Map number words to int.
+	 * Map number words / digits to int (supports common writing limits up to 500).
 	 *
 	 * @param string $word Digit or word.
 	 * @return int
 	 */
 	private static function number_word_to_int( $word ) {
 		$word = strtolower( trim( (string) $word ) );
-		$map  = array(
-			'one'   => 1,
-			'two'   => 2,
-			'three' => 3,
-			'four'  => 4,
-			'five'  => 5,
-			'six'   => 6,
-			'seven' => 7,
-			'eight' => 8,
-			'nine'  => 9,
-			'ten'   => 10,
+		$word = str_replace( array( '-', '_' ), ' ', $word );
+		$word = preg_replace( '/\s+/', ' ', $word );
+
+		$map = array(
+			'zero'          => 0,
+			'one'           => 1,
+			'two'           => 2,
+			'three'         => 3,
+			'four'          => 4,
+			'five'          => 5,
+			'six'           => 6,
+			'seven'         => 7,
+			'eight'         => 8,
+			'nine'          => 9,
+			'ten'           => 10,
+			'eleven'        => 11,
+			'twelve'        => 12,
+			'thirteen'      => 13,
+			'fourteen'      => 14,
+			'fifteen'       => 15,
+			'sixteen'       => 16,
+			'seventeen'     => 17,
+			'eighteen'      => 18,
+			'nineteen'      => 19,
+			'twenty'        => 20,
+			'thirty'        => 30,
+			'forty'         => 40,
+			'fifty'         => 50,
+			'sixty'         => 60,
+			'seventy'       => 70,
+			'eighty'        => 80,
+			'ninety'        => 90,
+			'hundred'       => 100,
+			'a hundred'     => 100,
+			'one hundred'   => 100,
+			'two hundred'   => 200,
+			'three hundred' => 300,
+			'four hundred'  => 400,
+			'five hundred'  => 500,
 		);
 		if ( isset( $map[ $word ] ) ) {
 			return $map[ $word ];
 		}
+		if ( preg_match( '/^(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\s+(one|two|three|four|five|six|seven|eight|nine)$/', $word, $m ) ) {
+			return $map[ $m[1] ] + $map[ $m[2] ];
+		}
+		if ( preg_match( '/^(\d{1,4})$/', $word, $m ) ) {
+			return max( 0, min( 2000, (int) $m[1] ) );
+		}
 		return max( 0, (int) $word );
+	}
+
+	/**
+	 * Regex fragment for a count token (digit or number-word).
+	 *
+	 * @return string
+	 */
+	private static function count_token_re() {
+		return '(\d{1,4}|a\s+hundred|one\s+hundred|two\s+hundred|three\s+hundred|four\s+hundred|five\s+hundred|twenty[-\s]?one|twenty[-\s]?two|twenty[-\s]?three|twenty[-\s]?four|twenty[-\s]?five|twenty[-\s]?six|twenty[-\s]?seven|twenty[-\s]?eight|twenty[-\s]?nine|thirty[-\s]?five|forty[-\s]?five|fifty[-\s]?five|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)';
 	}
 
 	/**
@@ -609,7 +823,6 @@ class Content_Service {
 		$tone   = (string) $tone;
 		$parsed = self::parse_prompt( $prompt );
 		$topic  = $parsed['topic'];
-		$count  = (int) $parsed['sentence_count'];
 
 		if ( '' === $topic ) {
 			foreach ( array( 'heading', 'title', 'description', 'subHeading' ) as $key ) {
@@ -623,42 +836,31 @@ class Content_Service {
 			$topic = __( 'Untitled section', 'styble-ai' );
 		}
 
-		$heading = self::shape_heading( $topic, $action, $tone, $current, $prompt );
-		$body    = self::shape_body( $topic, $action, $tone, $current, $count );
-		$cta     = self::shape_cta( $topic, $tone, $current );
-		$badge   = self::shape_badge( $topic, $current );
+		$cta   = self::shape_cta( $topic, $tone, $current );
+		$badge = self::shape_badge( $topic, $current );
 
 		$offset = 0;
 		$focus  = '';
 		if ( preg_match( '/column\s+(\d+)/i', $prompt, $col_m ) ) {
 			$offset = ( max( 1, (int) $col_m[1] ) - 1 ) * 3;
 		}
-		if ( preg_match( '/focusing on\s+(.+?)(?:\s+with\s+\d+\s+sentences?)?(?:\s+—|\s+-|$)/iu', $prompt, $f_m ) ) {
+		if ( preg_match( '/focusing on\s+(.+?)(?:\s+with\s+\d+\s+sentences?)?(?:\s+within\b|\s+—|\s+-|$)/iu', $prompt, $f_m ) ) {
 			$focus = trim( $f_m[1] );
 		}
 
 		$wants_sub = in_array( 'subHeading', $fields, true );
-		if ( ! $wants_sub ) {
-			// All copy → Text (advancedTextContent). Subheading stays off.
-			if ( $count > 0 ) {
-				$heading = self::compose_sentences( $topic, $count, $tone, $offset, $focus );
-			} elseif ( 'generate' === $action ) {
-				$heading = self::compose_sentences( $topic, 1, $tone, $offset, $focus );
-			}
-			$body = '';
-		} else {
-			// Subheading = one short line; Text = body / N sentences.
-			$n       = $count > 0 ? $count : 2;
-			$heading = self::compose_sentences( $topic, $n, $tone, $offset, $focus );
-			$body    = self::compose_one_line_subheading( $topic, $tone );
+		// Honor word / sentence / paragraph / character limits from the prompt.
+		$heading = self::compose_for_limits( $topic, $parsed, $tone, $offset, $focus, $action );
+		$body    = '';
+
+		if ( $wants_sub ) {
+			$body = self::compose_one_line_subheading( $topic, $tone );
 		}
 
-		// Never ship copy that still looks like the layout prompt.
 		$heading = self::ensure_not_prompt_echo( $heading, $prompt, $topic, 'heading' );
 		if ( $wants_sub ) {
 			$body = self::ensure_not_prompt_echo( $body, $prompt, $topic, 'body' );
-			// One-line subheading — never dump the full body into subHeading.
-			$body = self::truncate_words( $body, 72 );
+			$body = self::limit_to_words( $body, 14 );
 			if ( false !== strpos( $body, '. ' ) ) {
 				$body = trim( explode( '. ', $body )[0] ) . '.';
 			}
@@ -680,6 +882,319 @@ class Content_Service {
 			}
 		}
 		return $out;
+	}
+
+	/**
+	 * Compose copy that fulfills prompt limits (words, sentences, paragraphs, characters).
+	 *
+	 * @param string               $topic  Topic.
+	 * @param array<string, mixed> $parsed From parse_prompt().
+	 * @param string               $tone   Tone.
+	 * @param int                  $offset Column offset.
+	 * @param string               $focus  Focus angle.
+	 * @param string               $action Action.
+	 * @return string
+	 */
+	public static function compose_for_limits( $topic, array $parsed, $tone = 'professional', $offset = 0, $focus = '', $action = 'generate' ) {
+		$sentences  = isset( $parsed['sentence_count'] ) ? (int) $parsed['sentence_count'] : 0;
+		$words      = isset( $parsed['word_count'] ) ? (int) $parsed['word_count'] : 0;
+		$paragraphs = isset( $parsed['paragraph_count'] ) ? (int) $parsed['paragraph_count'] : 0;
+		$chars      = isset( $parsed['character_count'] ) ? (int) $parsed['character_count'] : 0;
+		$form       = isset( $parsed['form'] ) ? (string) $parsed['form'] : '';
+
+		// Decide how much to generate before applying hard caps.
+		if ( $sentences > 0 ) {
+			$n = $sentences;
+		} elseif ( $paragraphs > 0 ) {
+			$n = max( 2, $paragraphs * 3 );
+		} elseif ( $words > 0 ) {
+			// ~12–14 words per sentence → generate enough then trim.
+			$n = max( 2, min( 20, (int) ceil( $words / 12 ) + 1 ) );
+		} elseif ( 'paragraph' === $form ) {
+			$n = 3;
+		} elseif ( 'title' === $form ) {
+			return self::compose_title( $topic );
+		} elseif ( 'generate' === $action ) {
+			$n = 2;
+		} else {
+			$n = 2;
+		}
+
+		if ( $paragraphs > 1 ) {
+			$chunks = array();
+			$per    = max( 2, (int) ceil( $n / $paragraphs ) );
+			for ( $i = 0; $i < $paragraphs; $i++ ) {
+				$chunks[] = self::compose_sentences( $topic, $per, $tone, $offset + ( $i * 3 ), $focus );
+			}
+			$text = implode( "\n\n", $chunks );
+		} else {
+			$text = self::compose_sentences( $topic, $n, $tone, $offset, $focus );
+		}
+
+		if ( $words > 0 ) {
+			$text = self::fit_to_word_count( $text, $words, $topic, $tone, $offset, $focus );
+		}
+		if ( $chars > 0 ) {
+			$text = self::fit_to_character_count( $text, $chars, $topic, $tone, $offset, $focus );
+		}
+
+		return trim( $text );
+	}
+
+
+	/**
+	 * Fit text to an exact target word count (expand then hard-cut to N words).
+	 *
+	 * @param string $text   Seed text.
+	 * @param int    $target Target words.
+	 * @param string $topic  Topic.
+	 * @param string $tone   Tone.
+	 * @param int    $offset Offset.
+	 * @param string $focus  Focus.
+	 * @return string
+	 */
+	private static function fit_to_word_count( $text, $target, $topic, $tone, $offset = 0, $focus = '' ) {
+		$target = max( 1, min( 500, (int) $target ) );
+		$text   = trim( (string) $text );
+		$count  = self::count_words( $text );
+
+		$guard = 0;
+		while ( $count < $target && $guard < 12 ) {
+			$extra = self::compose_sentences( $topic, 3, $tone, $offset + $guard + 3, $focus );
+			$text  = trim( $text . ' ' . $extra );
+			$count = self::count_words( $text );
+			++$guard;
+		}
+
+		return self::limit_to_words( $text, $target, true );
+	}
+
+	/**
+	 * Fit text to an exact character budget (expand then cut).
+	 *
+	 * @param string $text   Seed.
+	 * @param int    $target Target characters.
+	 * @param string $topic  Topic.
+	 * @param string $tone   Tone.
+	 * @param int    $offset Offset.
+	 * @param string $focus  Focus.
+	 * @return string
+	 */
+	private static function fit_to_character_count( $text, $target, $topic, $tone, $offset = 0, $focus = '' ) {
+		$target = max( 10, min( 2000, (int) $target ) );
+		$text   = trim( (string) $text );
+
+		$guard = 0;
+		while ( self::count_chars( $text ) < $target && $guard < 12 ) {
+			$extra = self::compose_sentences( $topic, 2, $tone, $offset + $guard + 2, $focus );
+			$text  = trim( $text . ' ' . $extra );
+			++$guard;
+		}
+
+		return self::limit_to_chars( $text, $target, true );
+	}
+
+	/**
+	 * Count words in text.
+	 *
+	 * @param string $text Text.
+	 * @return int
+	 */
+	public static function count_words( $text ) {
+		$text = trim( wp_strip_all_tags( (string) $text ) );
+		if ( '' === $text ) {
+			return 0;
+		}
+		$parts = preg_split( '/\s+/u', $text );
+		return is_array( $parts ) ? count( array_filter( $parts, 'strlen' ) ) : 0;
+	}
+
+	/**
+	 * Count characters (Unicode-aware when mbstring is available).
+	 *
+	 * @param string $text Text.
+	 * @return int
+	 */
+	public static function count_chars( $text ) {
+		$text = (string) $text;
+		if ( function_exists( 'mb_strlen' ) ) {
+			return (int) mb_strlen( $text, 'UTF-8' );
+		}
+		return strlen( $text );
+	}
+
+	/**
+	 * Limit to N words.
+	 *
+	 * @param string $text  Text.
+	 * @param int    $max   Max words.
+	 * @param bool   $exact When true, return exactly $max words.
+	 * @return string
+	 */
+	public static function limit_to_words( $text, $max, $exact = false ) {
+		$text = trim( (string) $text );
+		$max  = max( 1, (int) $max );
+
+		if ( false !== strpos( $text, "\n\n" ) && ! $exact ) {
+			$paras  = preg_split( '/\n\s*\n/u', $text );
+			$paras  = is_array( $paras ) ? array_values( array_filter( array_map( 'trim', $paras ) ) ) : array( $text );
+			$n      = max( 1, count( $paras ) );
+			$budget = $max;
+			$out    = array();
+			foreach ( $paras as $i => $para ) {
+				$remaining_paras = $n - $i;
+				$share           = ( 1 === $remaining_paras ) ? $budget : max( 1, (int) floor( $budget / $remaining_paras ) );
+				$cut             = self::limit_to_words_flat( $para, $share, false );
+				$used            = self::count_words( $cut );
+				$budget          = max( 0, $budget - $used );
+				if ( '' !== $cut ) {
+					$out[] = $cut;
+				}
+				if ( $budget < 1 ) {
+					break;
+				}
+			}
+			return implode( "\n\n", $out );
+		}
+
+		return self::limit_to_words_flat( $text, $max, $exact );
+	}
+
+	/**
+	 * Flat word limit (single paragraph).
+	 *
+	 * @param string $text  Text.
+	 * @param int    $max   Max words.
+	 * @param bool   $exact Exact count.
+	 * @return string
+	 */
+	private static function limit_to_words_flat( $text, $max, $exact = false ) {
+		$text  = trim( preg_replace( '/\s+/u', ' ', (string) $text ) );
+		$max   = max( 1, (int) $max );
+		$parts = preg_split( '/\s+/u', $text );
+		if ( ! is_array( $parts ) ) {
+			$parts = array();
+		}
+		$parts = array_values( array_filter( $parts, 'strlen' ) );
+
+		if ( count( $parts ) > $max ) {
+			$parts = array_slice( $parts, 0, $max );
+		}
+
+		if ( empty( $parts ) ) {
+			return '';
+		}
+
+		$cut = implode( ' ', $parts );
+		$cut = rtrim( $cut, '.,;: ' );
+
+		if ( $exact ) {
+			if ( ! preg_match( '/[.!?]$/u', $cut ) ) {
+				$cut .= '.';
+			}
+			return $cut;
+		}
+
+		if ( ! preg_match( '/[.!?]$/u', $cut ) ) {
+			if ( preg_match_all( '/[^.!?]+[.!?]+/u', $text, $all ) && ! empty( $all[0] ) ) {
+				$built = '';
+				foreach ( $all[0] as $sent ) {
+					$candidate = trim( $built . ' ' . trim( $sent ) );
+					if ( self::count_words( $candidate ) > $max ) {
+						break;
+					}
+					$built = $candidate;
+				}
+				if ( '' !== $built && self::count_words( $built ) >= (int) max( 1, $max * 0.85 ) ) {
+					return $built;
+				}
+			}
+			return $cut . '.';
+		}
+		return $cut;
+	}
+
+	/**
+	 * Limit to N characters.
+	 *
+	 * @param string $text  Text.
+	 * @param int    $max   Max chars.
+	 * @param bool   $exact Prefer filling up to $max.
+	 * @return string
+	 */
+	public static function limit_to_chars( $text, $max, $exact = false ) {
+		$text = trim( (string) $text );
+		$max  = max( 10, (int) $max );
+		$len  = self::count_chars( $text );
+		if ( $len <= $max ) {
+			return $text;
+		}
+
+		if ( function_exists( 'mb_substr' ) ) {
+			$hard = mb_substr( $text, 0, $max, 'UTF-8' );
+		} else {
+			$hard = substr( $text, 0, $max );
+		}
+
+		$sp       = function_exists( 'mb_strrpos' ) ? mb_strrpos( $hard, ' ', 0, 'UTF-8' ) : strrpos( $hard, ' ' );
+		$min_keep = $exact ? (int) max( 1, floor( $max * 0.92 ) ) : (int) max( 1, floor( $max * 0.5 ) );
+		if ( false !== $sp && $sp >= $min_keep ) {
+			$cut = function_exists( 'mb_substr' ) ? mb_substr( $hard, 0, $sp, 'UTF-8' ) : substr( $hard, 0, $sp );
+		} else {
+			// Exact mode: prefer filling the budget — hard cut, then trim partial glyph/space.
+			$cut = rtrim( $hard );
+		}
+
+		$cut = rtrim( $cut, " \t.,;:" );
+		if ( $exact && self::count_chars( $cut ) < $max ) {
+			// Top up with characters from the original (may split a word) to hit the budget.
+			$need = $max - self::count_chars( $cut );
+			if ( $need > 0 && self::count_chars( $hard ) >= $max ) {
+				$extra = function_exists( 'mb_substr' )
+					? mb_substr( $hard, self::count_chars( $cut ), $need, 'UTF-8' )
+					: substr( $hard, strlen( $cut ), $need );
+				$cut   = rtrim( $cut . $extra, " \t" );
+			}
+		}
+		if ( '' !== $cut && ! preg_match( '/[.!?]$/u', $cut ) && self::count_chars( $cut ) + 1 <= $max ) {
+			$cut .= '.';
+		}
+		while ( self::count_chars( $cut ) > $max ) {
+			$cut = function_exists( 'mb_substr' ) ? mb_substr( $cut, 0, $max, 'UTF-8' ) : substr( $cut, 0, $max );
+			$cut = rtrim( $cut, " \t.,;:" );
+			if ( self::count_chars( $cut ) <= $max ) {
+				break;
+			}
+			$cut = function_exists( 'mb_substr' ) ? mb_substr( $cut, 0, -1, 'UTF-8' ) : substr( $cut, 0, -1 );
+		}
+		return $cut;
+	}
+
+	/**
+	 * Re-attach word / paragraph / character limits onto a scoped content prompt.
+	 *
+	 * @param string               $scoped            Scoped prompt.
+	 * @param array<string, mixed> $parsed            Original parse_prompt().
+	 * @param bool                 $skip_sentence_dup When true, sentence count already in scoped.
+	 * @return string
+	 */
+	private static function append_copy_limits( $scoped, array $parsed, $skip_sentence_dup = false ) {
+		$scoped = (string) $scoped;
+		if ( ! empty( $parsed['word_count'] ) ) {
+			$scoped .= ' within ' . (int) $parsed['word_count'] . ' words';
+		}
+		if ( ! empty( $parsed['character_count'] ) ) {
+			$scoped .= ' within ' . (int) $parsed['character_count'] . ' characters';
+		}
+		if ( ! empty( $parsed['paragraph_count'] ) ) {
+			$scoped .= ' ' . (int) $parsed['paragraph_count'] . ' paragraphs';
+		} elseif ( ! empty( $parsed['form'] ) && 'paragraph' === $parsed['form'] && empty( $parsed['sentence_count'] ) ) {
+			$scoped .= ' a paragraph';
+		}
+		if ( ! $skip_sentence_dup && ! empty( $parsed['sentence_count'] ) ) {
+			$scoped .= ' with ' . (int) $parsed['sentence_count'] . ' sentences';
+		}
+		return $scoped;
 	}
 
 	/**
@@ -747,6 +1262,7 @@ class Content_Service {
 					if ( $n > 0 ) {
 						$scoped .= ' with ' . $n . ' sentences';
 					}
+					$scoped  = self::append_copy_limits( $scoped, $parsed, $n > 0 );
 					$scoped .= ' — column ' . $col_i;
 					if ( $text_total > 1 && $text_in_col > 1 ) {
 						$scoped .= ' body';
@@ -1116,7 +1632,7 @@ class Content_Service {
 	 * @return string
 	 */
 	private static function compose_sentences( $topic, $count, $tone, $offset = 0, $focus = '' ) {
-		$count  = max( 1, min( 10, (int) $count ) );
+		$count  = max( 1, min( 20, (int) $count ) );
 		$offset = max( 0, (int) $offset );
 		$bank   = self::topic_sentence_bank( $topic, $tone, $focus );
 		$total  = count( $bank );
@@ -1271,6 +1787,21 @@ class Content_Service {
 			);
 		}
 
+		if ( 'Bangladesh independence' === $topic ) {
+			return array(
+				'Bangladesh won independence in 1971 after a hard-fought liberation war.',
+				'The struggle united people across the land in a demand for freedom and dignity.',
+				'Language, culture, and self-rule stood at the heart of the movement.',
+				'Millions endured sacrifice so a new nation could stand on its own.',
+				'March 26 remains a day of pride, remembrance, and national resolve.',
+				'Leaders and ordinary citizens alike shaped the path to sovereignty.',
+				'Victory brought hope, rebuilding, and a lasting identity for Bangladesh.',
+				'Stories of courage from 1971 still inspire new generations.',
+				'Independence affirmed the right of the Bengali people to decide their future.',
+				'The birth of Bangladesh remains a defining chapter in South Asian history.',
+			);
+		}
+
 		$t    = $topic;
 		$bank = array(
 			self::sentence_case( $t ) . ' continues to shape how people learn, remember, and share ideas.',
@@ -1332,12 +1863,16 @@ class Content_Service {
 			|| false !== strpos( $check, 'advanced buttons' )
 			|| false !== strpos( $check, 'image on the right' )
 			|| preg_match( '/\bwith\s+\d+\s+sentences?\b/i', $check )
+			|| preg_match( '/\bwithin\s+\d+\s+words?\b/i', $check )
+			|| preg_match( '/\bwrite\s+a\s+paragraph\b/i', $check )
 		);
 		if ( ! $bad ) {
 			return $text;
 		}
 		if ( 'heading' === $role ) {
-			return self::compose_sentences( $topic, 2, 'professional' );
+			$parsed          = self::parse_prompt( $prompt );
+			$parsed['topic'] = $topic ? $topic : ( $parsed['topic'] ?? '' );
+			return self::compose_for_limits( $parsed['topic'], $parsed, 'professional' );
 		}
 		return self::compose_one_line_subheading( $topic, 'professional' );
 	}

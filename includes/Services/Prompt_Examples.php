@@ -45,6 +45,14 @@ class Prompt_Examples {
 				'tip'    => 'Fills Advanced Text → Text only',
 			),
 			array(
+				'id'     => 'text-word-limit',
+				'intent' => 'content',
+				'label'  => 'Paragraph · words',
+				'block'  => 'advanced-text',
+				'prompt' => 'Write a paragraph about Bangladesh independence within fifty words',
+				'tip'    => 'Honors word / sentence / paragraph limits',
+			),
+			array(
 				'id'     => 'text-heading',
 				'intent' => 'content',
 				'label'  => 'Text + sub',

@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Style generation — Global Settings tokens + section bg/color/border.
  *
@@ -19,6 +20,7 @@ defined( 'ABSPATH' ) || exit;
  * Style_Service class.
  */
 class Style_Service {
+
 
 	/**
 	 * Named style presets — section look via Styble Global CSS vars.
@@ -144,7 +146,7 @@ class Style_Service {
 	}
 
 	/**
-	 * Solid background attr (Container sectionBg / Advanced Text advancedTextBg).
+	 * Solid background attr (Container / Advanced Text Section Preferences sectionBg).
 	 *
 	 * @param string $color Hex or CSS var.
 	 * @return array<string, mixed>
@@ -444,17 +446,44 @@ class Style_Service {
 		$color_token = '(#[a-f0-9]{3,8}|rgba?\([^)]+\)|var\(--styble-[a-z0-9-]+\)|blue|sky|navy|red|green|teal|orange|purple|pink|yellow|black|white|gray|grey|primary|brand|accent)';
 
 		// Background: "background will be blue", "bg #2563EB", "blue background".
-		$bg = null;
-		if ( preg_match( '/(?:background|bg)(?:\s+color)?\s*(?:will\s+be|should\s+be|to|:|=|be)?\s*' . $color_token . '/i', $prompt, $m ) ) {
-			$bg = self::resolve_color_token( $m[1] );
-		} elseif ( preg_match( '/\b' . $color_token . '\s+(?:background|bg)\b/i', $prompt, $m ) ) {
-			$bg = self::resolve_color_token( $m[1] );
-		} elseif ( preg_match( '/\b(no|transparent|clear)\s+(?:background|bg)\b/i', $p ) ) {
-			$style['sectionPatches']['sectionBg'] = self::transparent_bg();
-		} elseif ( preg_match( '/\b(light|soft|muted|neutral)\s+(?:background|bg)\b/i', $p ) ) {
-			$bg = 'var(--styble-light-neutral)';
-		} elseif ( preg_match( '/\b(dark|charcoal)\s+(?:background|bg)\b/i', $p ) ) {
-			$bg = 'var(--styble-dark-neutral)';
+		// Leaf-prefixed phrases ("text background blue") are handled by box targets — skip those matches only.
+		$bg             = null;
+		$leaf_bg_prefix = '(?:(?:advanced\s*)?text|heading|(?:icon\s*)?list|(?:advanced\s*)?(?:buttons?|btn|cta)|(?:advanced\s*)?image|img|photo|accordion|faq|tabs?|info\s*box|infobox)';
+		$bg_patterns    = array(
+			'/(?:background|bg)(?:\s+color)?\s*(?:will\s+be|should\s+be|to|:|=|be)?\s*' . $color_token . '/i',
+			'/\b' . $color_token . '\s+(?:background|bg)\b/i',
+		);
+		foreach ( $bg_patterns as $bg_re ) {
+			if ( ! preg_match_all( $bg_re, $prompt, $all, PREG_SET_ORDER | PREG_OFFSET_CAPTURE ) ) {
+				continue;
+			}
+			foreach ( $all as $hit ) {
+				$full   = $hit[0][0];
+				$pos    = (int) $hit[0][1];
+				$before = substr( $prompt, max( 0, $pos - 48 ), min( 48, $pos ) );
+				if ( preg_match( '/\b' . $leaf_bg_prefix . '\s*$/i', $before ) ) {
+					continue;
+				}
+				// "blue background" where color is first — still skip if "text blue background".
+				if ( preg_match( '/\b' . $leaf_bg_prefix . '\s+' . preg_quote( $full, '/' ) . '/i', $prompt ) ) {
+					continue;
+				}
+				$bg = self::resolve_color_token( $hit[1][0] );
+				break 2;
+			}
+		}
+		if ( ! $bg && preg_match( '/\b(no|transparent|clear)\s+(?:background|bg)\b/i', $p ) ) {
+			if ( ! preg_match( '/\b' . $leaf_bg_prefix . '\s+(?:no|transparent|clear)\s+(?:background|bg)\b/i', $p ) ) {
+				$style['sectionPatches']['sectionBg'] = self::transparent_bg();
+			}
+		} elseif ( ! $bg && preg_match( '/\b(light|soft|muted|neutral)\s+(?:background|bg)\b/i', $p ) ) {
+			if ( ! preg_match( '/\b' . $leaf_bg_prefix . '\s+(?:light|soft|muted|neutral)\s+(?:background|bg)\b/i', $p ) ) {
+				$bg = 'var(--styble-light-neutral)';
+			}
+		} elseif ( ! $bg && preg_match( '/\b(dark|charcoal)\s+(?:background|bg)\b/i', $p ) ) {
+			if ( ! preg_match( '/\b' . $leaf_bg_prefix . '\s+(?:dark|charcoal)\s+(?:background|bg)\b/i', $p ) ) {
+				$bg = 'var(--styble-dark-neutral)';
+			}
 		}
 		if ( $bg ) {
 			$style['sectionPatches']['sectionBg'] = self::solid_bg( $bg );
@@ -482,6 +511,15 @@ class Style_Service {
 			$style['intent']['color']                       = $text_color;
 		}
 
+		// Explicit Icon List text / icon color: "list text will be white", "icon list color #fff".
+		if ( preg_match( '/\b(?:icon\s*)?list(?:\s+text)?(?:\s+color)?\s*(?:will\s+be|should\s+be|to|:|=|be|color)?\s*' . $color_token . '/i', $prompt, $m ) ) {
+			$style['intent']              = isset( $style['intent'] ) && is_array( $style['intent'] ) ? $style['intent'] : array();
+			$style['intent']['listColor'] = self::resolve_color_token( $m[1] );
+		} elseif ( preg_match( '/\b' . $color_token . '\s+(?:icon\s*)?list(?:\s+text)?(?:\s+color)?\b/i', $prompt, $m ) ) {
+			$style['intent']              = isset( $style['intent'] ) && is_array( $style['intent'] ) ? $style['intent'] : array();
+			$style['intent']['listColor'] = self::resolve_color_token( $m[1] );
+		}
+
 		// Explicit button / CTA color only (never from generic background).
 		if ( preg_match( '/\b(?:button|btn|cta)(?:\s+text)?(?:\s+color)?\s*(?:will\s+be|should\s+be|to|:|=|be)?\s*' . $color_token . '/i', $prompt, $m ) ) {
 			$style['intent']                = isset( $style['intent'] ) && is_array( $style['intent'] ) ? $style['intent'] : array();
@@ -492,66 +530,344 @@ class Style_Service {
 			$style['intent']['buttonBackground'] = self::resolve_color_token( $m[1] );
 		}
 
-		// Padding — "padding 40", "padding will be 32px", "comfortable padding", "no padding".
-		$pad = self::parse_spacing_intent( $prompt, 'padding' );
-		if ( null !== $pad ) {
-			$style['sectionPatches']['sectionPadding'] = self::padding( $pad['y'], $pad['x'] );
-			$style['intent']                           = isset( $style['intent'] ) && is_array( $style['intent'] ) ? $style['intent'] : array();
-			$style['intent']['padding']                = $pad;
-		}
-
-		// Margin — same patterns.
-		$mar = self::parse_spacing_intent( $prompt, 'margin' );
-		if ( null !== $mar ) {
-			$style['sectionPatches']['sectionMargin'] = self::padding( $mar['y'], $mar['x'] );
-			$style['intent']                          = isset( $style['intent'] ) && is_array( $style['intent'] ) ? $style['intent'] : array();
-			$style['intent']['margin']                = $mar;
-		}
-
-		// Border.
-		if ( preg_match( '/\bno\s+border\b|\bborderless\b/i', $p ) ) {
-			$style['sectionPatches']['sectionBorder']      = self::border( 'none', 'var(--styble-border-color)' );
-			$style['sectionPatches']['sectionBorderWidth'] = self::spacing_box( 0 );
-			$style['intent']                               = isset( $style['intent'] ) && is_array( $style['intent'] ) ? $style['intent'] : array();
-			$style['intent']['border']                     = 'none';
-		} elseif ( preg_match( '/\bborder\s*(?:width)?\s*(?:will\s+be|to|:|=|be)?\s*(\d{1,2})(?:\s*px)?\b/i', $prompt, $m ) ) {
-			$w                                        = max( 1, min( 20, (int) $m[1] ) );
-			$style['sectionPatches']['sectionBorder'] = self::border( 'solid', 'var(--styble-border-color)' );
-			$style['sectionPatches']['sectionBorderWidth'] = self::spacing_box( $w );
-			$style['intent']                               = isset( $style['intent'] ) && is_array( $style['intent'] ) ? $style['intent'] : array();
-			$style['intent']['borderWidth']                = $w;
-		} elseif ( preg_match( '/\b(\d{1,2})(?:\s*px)?\s+border\b/i', $prompt, $m ) ) {
-			$w                                        = max( 1, min( 20, (int) $m[1] ) );
-			$style['sectionPatches']['sectionBorder'] = self::border( 'solid', 'var(--styble-border-color)' );
-			$style['sectionPatches']['sectionBorderWidth'] = self::spacing_box( $w );
-			$style['intent']                               = isset( $style['intent'] ) && is_array( $style['intent'] ) ? $style['intent'] : array();
-			$style['intent']['borderWidth']                = $w;
-		} elseif ( preg_match( '/\bborder\s*(?:color)?\s*(?:will\s+be|to|:|=|be)?\s*' . $color_token . '/i', $prompt, $m ) ) {
-			$style['sectionPatches']['sectionBorder']      = self::border( 'solid', self::resolve_color_token( $m[1] ) );
-			$style['sectionPatches']['sectionBorderWidth'] = self::spacing_box( 1 );
-			$style['intent']                               = isset( $style['intent'] ) && is_array( $style['intent'] ) ? $style['intent'] : array();
-			$style['intent']['border']                     = self::resolve_color_token( $m[1] );
-		} elseif ( preg_match( '/\b(primary|brand)\s+border\b/i', $p ) ) {
-			$style['sectionPatches']['sectionBorder']      = self::border( 'solid', 'var(--styble-primary)' );
-			$style['sectionPatches']['sectionBorderWidth'] = self::spacing_box( 1 );
-		} elseif ( preg_match( '/\b(thick|bold|strong)\s+border\b/i', $p ) ) {
-			$style['sectionPatches']['sectionBorder']      = self::border( 'solid', 'var(--styble-dark-neutral)' );
-			$style['sectionPatches']['sectionBorderWidth'] = self::spacing_box( 2 );
-		} elseif ( preg_match( '/\b(soft|subtle|thin)\s+border\b|\bwith\s+border\b/i', $p ) && ! preg_match( '/border\s*radius/i', $p ) ) {
-			$style['sectionPatches']['sectionBorder']      = self::border( 'solid', 'var(--styble-border-color)' );
-			$style['sectionPatches']['sectionBorderWidth'] = self::spacing_box( 1 );
-		}
-
-		// Border radius.
-		if ( preg_match( '/border\s*radius\s*(?:to|:|=)?\s*(\d{1,2})/i', $prompt, $m ) ) {
-			$style['sectionPatches']['sectionBorderRadius'] = self::spacing_box( (int) $m[1] );
-		} elseif ( preg_match( '/\brounded\b|\bsoft\s+corners\b/i', $p ) ) {
-			$style['sectionPatches']['sectionBorderRadius'] = self::spacing_box( 12 );
-		} elseif ( preg_match( '/\b(square|sharp)\s+corners\b|\bno\s+radius\b/i', $p ) ) {
-			$style['sectionPatches']['sectionBorderRadius'] = self::spacing_box( 0 );
-		}
+		// Box chrome (padding / margin / border / radius / bg) — prompt-targeted per block.
+		// Bare "padding 40" / "border 2px" / "rounded" → Container only.
+		$style = self::apply_box_intents_from_prompt( $style, $prompt, $color_token );
 
 		return self::attach_block_type_patches( $style );
+	}
+
+	/**
+	 * Style targets: container (default) + named leaf blocks.
+	 * Bare padding/border/radius/bg apply to container; "list padding 20" only to that block.
+	 *
+	 * @return array<string, array<string, mixed>>
+	 */
+	public static function box_targets() {
+		return array(
+			'container' => array(
+				'prefix'         => '(?:container|section|wrapper)',
+				'block'          => null,
+				'is_default'     => true,
+				'padding_attr'   => 'sectionPadding',
+				'margin_attr'    => 'sectionMargin',
+				'border_attr'    => 'sectionBorder',
+				'border_w_attr'  => 'sectionBorderWidth',
+				'radius_attr'    => 'sectionBorderRadius',
+				'bg_attr'        => 'sectionBg',
+				'padding_shape'  => 'responsive',
+				'margin_shape'   => 'responsive',
+				'border_w_shape' => 'box',
+				'radius_shape'   => 'box',
+				'bg_shape'       => 'section',
+			),
+			// Advanced Text chrome → Section Preferences (shared section* attrs + CommonDynamicCss).
+			'text'      => array(
+				'prefix'         => '(?:advanced\s*)?text|heading',
+				'block'          => 'styble/advanced-text',
+				'padding_attr'   => 'sectionPadding',
+				'margin_attr'    => 'sectionMargin',
+				'border_attr'    => 'sectionBorder',
+				'border_w_attr'  => 'sectionBorderWidth',
+				'radius_attr'    => 'sectionBorderRadius',
+				'bg_attr'        => 'sectionBg',
+				'padding_shape'  => 'responsive',
+				'margin_shape'   => 'responsive',
+				'border_w_shape' => 'box',
+				'radius_shape'   => 'box',
+				'bg_shape'       => 'section',
+			),
+			'list'      => array(
+				'prefix'         => '(?:icon\s*)?list',
+				'block'          => 'styble/icon-list',
+				'padding_attr'   => 'iconListPadding',
+				'border_attr'    => 'iconListBorder',
+				'border_w_attr'  => 'iconListBorderWidth',
+				'radius_attr'    => 'iconListBorderRadius',
+				'bg_attr'        => 'iconListBg',
+				'padding_shape'  => 'box',
+				'border_w_shape' => 'box',
+				'radius_shape'   => 'box',
+				'bg_shape'       => 'simple',
+			),
+			'button'    => array(
+				'prefix'         => '(?:advanced\s*)?(?:buttons?|btn|cta)',
+				'block'          => 'styble/advanced-button',
+				'padding_attr'   => 'btnPadding',
+				'margin_attr'    => 'btnMargin',
+				'border_attr'    => 'btnBorder',
+				'border_w_attr'  => 'btnBorderWidth',
+				'radius_attr'    => 'btnBorderRadius',
+				'bg_attr'        => 'btnBg',
+				'padding_shape'  => 'responsive',
+				'margin_shape'   => 'responsive',
+				'border_w_shape' => 'box',
+				'radius_shape'   => 'box',
+				'bg_shape'       => 'simple',
+			),
+			'image'     => array(
+				'prefix'         => '(?:advanced\s*)?image|img|photo',
+				'block'          => 'styble/advanced-image',
+				'margin_attr'    => 'imgMargin',
+				'border_attr'    => 'imgBorder',
+				'border_w_attr'  => 'imgBorderWidth',
+				'radius_attr'    => 'imgBorderRadius',
+				'margin_shape'   => 'responsive',
+				'border_w_shape' => 'box',
+				'radius_shape'   => 'box',
+			),
+			'accordion' => array(
+				'prefix'         => 'accordion|faq',
+				'block'          => 'styble/accordion',
+				'padding_attr'   => 'titlePadding',
+				'border_attr'    => 'titleBorder',
+				'border_w_attr'  => 'titleBorderWidth',
+				'radius_attr'    => 'titleBorderRadius',
+				'bg_attr'        => 'itemBg',
+				'padding_shape'  => 'responsive',
+				'border_w_shape' => 'box',
+				'radius_shape'   => 'box',
+				'bg_shape'       => 'simple',
+			),
+			'tabs'      => array(
+				'prefix'         => 'tabs?',
+				'block'          => 'styble/advanced-tabs',
+				'padding_attr'   => 'tabContentPadding',
+				'border_attr'    => 'tabContentBorder',
+				'border_w_attr'  => 'tabContentBorderWidth',
+				'radius_attr'    => 'tabContentBorderRadius',
+				'bg_attr'        => 'tabContentBg',
+				'padding_shape'  => 'responsive',
+				'border_w_shape' => 'box',
+				'radius_shape'   => 'box',
+				'bg_shape'       => 'simple',
+			),
+			'infobox'   => array(
+				'prefix'         => 'info\s*box|infobox|feature\s*box',
+				'block'          => 'styble/info-box',
+				'padding_attr'   => 'sectionPadding',
+				'margin_attr'    => 'sectionMargin',
+				'border_attr'    => 'sectionBorder',
+				'border_w_attr'  => 'sectionBorderWidth',
+				'radius_attr'    => 'sectionBorderRadius',
+				'bg_attr'        => 'sectionBg',
+				'padding_shape'  => 'responsive',
+				'margin_shape'   => 'responsive',
+				'border_w_shape' => 'box',
+				'radius_shape'   => 'box',
+				'bg_shape'       => 'section',
+			),
+		);
+	}
+
+	/**
+	 * Parse prompt box intents per target (container default; named blocks only when prefixed).
+	 *
+	 * @param array<string, mixed> $style       Style.
+	 * @param string               $prompt      Prompt.
+	 * @param string               $color_token Color regex.
+	 * @return array<string, mixed>
+	 */
+	private static function apply_box_intents_from_prompt( array $style, $prompt, $color_token ) {
+		$p      = strtolower( (string) $prompt );
+		$intent = isset( $style['intent'] ) && is_array( $style['intent'] ) ? $style['intent'] : array();
+		$box    = isset( $intent['box'] ) && is_array( $intent['box'] ) ? $intent['box'] : array();
+
+		foreach ( self::box_targets() as $id => $def ) {
+			if ( ! empty( $def['is_default'] ) ) {
+				continue;
+			}
+			$prefix = $def['prefix'];
+			$entry  = isset( $box[ $id ] ) && is_array( $box[ $id ] ) ? $box[ $id ] : array();
+
+			$pad = self::parse_targeted_spacing_intent( $prompt, 'padding', $id );
+			if ( null !== $pad && ! empty( $def['padding_attr'] ) ) {
+				$entry['padding'] = $pad;
+			}
+			$mar = self::parse_targeted_spacing_intent( $prompt, 'margin', $id );
+			if ( null !== $mar && ! empty( $def['margin_attr'] ) ) {
+				$entry['margin'] = $mar;
+			}
+
+			if ( preg_match( '/\b(?:' . $prefix . ')\s+no\s+border\b/i', $p ) ) {
+				$entry['border'] = 'none';
+			} elseif ( preg_match( '/\b(?:' . $prefix . ')\s+border\s*(?:width)?\s*(?:will\s+be|to|:|=|be)?\s*(\d{1,2})(?:\s*px)?\b/i', $prompt, $m ) ) {
+				$entry['borderWidth'] = max( 1, min( 20, (int) $m[1] ) );
+			} elseif ( preg_match( '/\b(?:' . $prefix . ')\s+border\s*(?:color)?\s*(?:will\s+be|to|:|=|be)?\s*' . $color_token . '/i', $prompt, $m ) ) {
+				$entry['border'] = self::resolve_color_token( $m[1] );
+			} elseif ( preg_match( '/\b(?:' . $prefix . ')\s+(?:with\s+)?border\b/i', $p ) && ! preg_match( '/\b(?:' . $prefix . ')\s+border\s*radius\b/i', $p ) ) {
+				$entry['borderWidth'] = 1;
+			}
+
+			if ( preg_match( '/\b(?:' . $prefix . ')\s+border\s*radius\s*(?:to|:|=)?\s*(\d{1,2})/i', $prompt, $m ) ) {
+				$entry['borderRadius'] = max( 0, min( 80, (int) $m[1] ) );
+			} elseif ( preg_match( '/\b(?:' . $prefix . ')\s+(?:rounded|soft\s+corners)\b/i', $p ) ) {
+				$entry['borderRadius'] = 12;
+			}
+
+			// Targeted background (not Container section). Skip button — handled via buttonBackground.
+			if ( 'button' !== $id && ! empty( $def['bg_attr'] ) ) {
+				if ( preg_match( '/\b(?:' . $prefix . ')\s+(?:background|bg)(?:\s+color)?\s*(?:will\s+be|should\s+be|to|:|=|be)?\s*' . $color_token . '/i', $prompt, $m ) ) {
+					$entry['background'] = self::resolve_color_token( $m[1] );
+					// Default padding so Advanced Text Section Preferences fill is visible.
+					if ( 'text' === $id && empty( $entry['padding'] ) ) {
+						$entry['padding'] = array(
+							'y' => 12,
+							'x' => 16,
+						);
+					}
+				}
+			}
+
+			if ( $entry ) {
+				$box[ $id ] = $entry;
+			}
+		}
+
+		// Container / bare defaults.
+		$c_entry = isset( $box['container'] ) && is_array( $box['container'] ) ? $box['container'] : array();
+
+		$container_pad = self::parse_targeted_spacing_intent( $prompt, 'padding', 'container' );
+		$pad           = self::parse_spacing_intent( $prompt, 'padding' );
+		$leaf_has_pad  = false;
+		foreach ( $box as $bid => $bentry ) {
+			if ( 'container' !== $bid && ! empty( $bentry['padding'] ) ) {
+				$leaf_has_pad = true;
+				break;
+			}
+		}
+		if ( null !== $container_pad ) {
+			$c_entry['padding'] = $container_pad;
+		} elseif ( null !== $pad && ! $leaf_has_pad ) {
+			$c_entry['padding'] = $pad;
+		}
+
+		$container_mar = self::parse_targeted_spacing_intent( $prompt, 'margin', 'container' );
+		$mar           = self::parse_spacing_intent( $prompt, 'margin' );
+		$leaf_has_mar  = false;
+		foreach ( $box as $bid => $bentry ) {
+			if ( 'container' !== $bid && ! empty( $bentry['margin'] ) ) {
+				$leaf_has_mar = true;
+				break;
+			}
+		}
+		if ( null !== $container_mar ) {
+			$c_entry['margin'] = $container_mar;
+		} elseif ( null !== $mar && ! $leaf_has_mar ) {
+			$c_entry['margin'] = $mar;
+		}
+
+		// Border / radius defaults → container when not leaf-prefixed.
+		$any_leaf_border = false;
+		foreach ( $box as $bid => $bentry ) {
+			if ( 'container' === $bid ) {
+				continue;
+			}
+			if ( isset( $bentry['border'] ) || isset( $bentry['borderWidth'] ) || isset( $bentry['borderRadius'] ) ) {
+				$any_leaf_border = true;
+			}
+		}
+
+		$leaf_border_prefix = '(?:icon\s*list|list|button|buttons|btn|cta|image|img|photo|accordion|faq|tabs?|info\s*box|infobox|text|heading)';
+
+		if ( ! $any_leaf_border ) {
+			if ( preg_match( '/\bno\s+border\b|\bborderless\b/i', $p ) ) {
+				$c_entry['border'] = 'none';
+			} elseif ( preg_match( '/\bborder\s*(?:width)?\s*(?:will\s+be|to|:|=|be)?\s*(\d{1,2})(?:\s*px)?\b/i', $prompt, $m ) ) {
+				if ( ! preg_match( '/\b' . $leaf_border_prefix . '\s+border\s*(?:width)?\s*(?:will\s+be|to|:|=|be)?\s*' . preg_quote( $m[1], '/' ) . '/i', $prompt ) ) {
+					$c_entry['borderWidth'] = max( 1, min( 20, (int) $m[1] ) );
+				}
+			} elseif ( preg_match( '/\b(\d{1,2})(?:\s*px)?\s+border\b/i', $prompt, $m ) ) {
+				$c_entry['borderWidth'] = max( 1, min( 20, (int) $m[1] ) );
+			} elseif ( preg_match( '/\bborder\s*(?:color)?\s*(?:will\s+be|to|:|=|be)?\s*' . $color_token . '/i', $prompt, $m ) ) {
+				$c_entry['border'] = self::resolve_color_token( $m[1] );
+			} elseif ( preg_match( '/\b(primary|brand)\s+border\b/i', $p ) ) {
+				$c_entry['border'] = 'var(--styble-primary)';
+			} elseif ( preg_match( '/\b(thick|bold|strong)\s+border\b/i', $p ) ) {
+				$c_entry['borderWidth'] = 2;
+			} elseif ( preg_match( '/\b(soft|subtle|thin)\s+border\b|\bwith\s+border\b/i', $p ) && ! preg_match( '/border\s*radius/i', $p ) ) {
+				$c_entry['borderWidth'] = 1;
+			}
+
+			if ( preg_match( '/border\s*radius\s*(?:to|:|=)?\s*(\d{1,2})/i', $prompt, $m ) ) {
+				if ( ! preg_match( '/\b' . $leaf_border_prefix . '\s+border\s*radius/i', $prompt ) ) {
+					$c_entry['borderRadius'] = max( 0, min( 80, (int) $m[1] ) );
+				}
+			} elseif ( preg_match( '/\brounded\b|\bsoft\s+corners\b/i', $p ) ) {
+				if ( ! preg_match( '/\b' . $leaf_border_prefix . '\s+(?:rounded|soft\s+corners)\b/i', $p ) ) {
+					$c_entry['borderRadius'] = 12;
+				}
+			} elseif ( preg_match( '/\b(square|sharp)\s+corners\b|\bno\s+radius\b/i', $p ) ) {
+				$c_entry['borderRadius'] = 0;
+			}
+		} elseif ( preg_match( '/\b(?:container|section|wrapper)\s+/i', $p ) ) {
+			// Explicit container border/radius alongside leaf chrome.
+			if ( preg_match( '/\b(?:container|section|wrapper)\s+border\s*(?:width)?\s*(?:will\s+be|to|:|=|be)?\s*(\d{1,2})(?:\s*px)?\b/i', $prompt, $m ) ) {
+				$c_entry['borderWidth'] = max( 1, min( 20, (int) $m[1] ) );
+			}
+			if ( preg_match( '/\b(?:container|section|wrapper)\s+(?:rounded|soft\s+corners)\b/i', $p ) ) {
+				$c_entry['borderRadius'] = 12;
+			} elseif ( preg_match( '/\b(?:container|section|wrapper)\s+border\s*radius\s*(?:to|:|=)?\s*(\d{1,2})/i', $prompt, $m ) ) {
+				$c_entry['borderRadius'] = max( 0, min( 80, (int) $m[1] ) );
+			}
+		}
+
+		if ( $c_entry ) {
+			$box['container'] = $c_entry;
+			// Mirror onto sectionPatches + legacy intent keys for container.
+			if ( ! empty( $c_entry['padding'] ) ) {
+				$style['sectionPatches']['sectionPadding'] = self::padding( $c_entry['padding']['y'], $c_entry['padding']['x'] );
+				$intent['padding']                         = $c_entry['padding'];
+			}
+			if ( ! empty( $c_entry['margin'] ) ) {
+				$style['sectionPatches']['sectionMargin'] = self::padding( $c_entry['margin']['y'], $c_entry['margin']['x'] );
+				$intent['margin']                         = $c_entry['margin'];
+			}
+			if ( ! empty( $c_entry['border'] ) && 'none' === $c_entry['border'] ) {
+				$style['sectionPatches']['sectionBorder']      = self::border( 'none', 'var(--styble-border-color)' );
+				$style['sectionPatches']['sectionBorderWidth'] = self::spacing_box( 0 );
+				$intent['border']                              = 'none';
+			} elseif ( ! empty( $c_entry['borderWidth'] ) || ( ! empty( $c_entry['border'] ) && 'none' !== $c_entry['border'] ) ) {
+				$bc                                       = ! empty( $c_entry['border'] ) && 'none' !== $c_entry['border']
+					? self::sanitize_color( (string) $c_entry['border'] )
+					: 'var(--styble-border-color)';
+				$bw                                       = ! empty( $c_entry['borderWidth'] ) ? (int) $c_entry['borderWidth'] : 1;
+				$style['sectionPatches']['sectionBorder'] = self::border( 'solid', $bc ? $bc : 'var(--styble-border-color)' );
+				$style['sectionPatches']['sectionBorderWidth'] = self::spacing_box( $bw );
+				$intent['borderWidth']                         = $bw;
+				if ( $bc ) {
+					$intent['border'] = $bc;
+				}
+			}
+			if ( isset( $c_entry['borderRadius'] ) && is_numeric( $c_entry['borderRadius'] ) ) {
+				$style['sectionPatches']['sectionBorderRadius'] = self::spacing_box( (int) $c_entry['borderRadius'] );
+				$intent['borderRadius']                         = (int) $c_entry['borderRadius'];
+			}
+		}
+
+		// Legacy aliases for list/text (sanitize + older attach paths).
+		if ( ! empty( $box['list']['padding'] ) ) {
+			$intent['listPadding'] = $box['list']['padding'];
+		}
+		if ( ! empty( $box['list']['border'] ) ) {
+			$intent['listBorder'] = $box['list']['border'];
+		}
+		if ( ! empty( $box['list']['borderWidth'] ) ) {
+			$intent['listBorderWidth'] = $box['list']['borderWidth'];
+		}
+		if ( isset( $box['list']['borderRadius'] ) ) {
+			$intent['listBorderRadius'] = $box['list']['borderRadius'];
+		}
+		if ( ! empty( $box['text']['padding'] ) ) {
+			$intent['textPadding'] = $box['text']['padding'];
+		}
+		if ( ! empty( $box['text']['margin'] ) ) {
+			$intent['textMargin'] = $box['text']['margin'];
+		}
+
+		$intent['box']   = $box;
+		$style['intent'] = $intent;
+		return $style;
 	}
 
 	/**
@@ -627,6 +943,40 @@ class Style_Service {
 	}
 
 	/**
+	 * Parse spacing scoped to a style target id from box_targets().
+	 * e.g. "container padding 40", "list padding 16", "button margin 8".
+	 *
+	 * @param string $prompt Prompt.
+	 * @param string $kind   padding|margin.
+	 * @param string $target Target id.
+	 * @return array{y:int,x:int}|null
+	 */
+	public static function parse_targeted_spacing_intent( $prompt, $kind, $target ) {
+		$kind    = 'margin' === $kind ? 'margin' : 'padding';
+		$targets = self::box_targets();
+		$target  = sanitize_key( (string) $target );
+		if ( empty( $targets[ $target ]['prefix'] ) ) {
+			return null;
+		}
+		$prefix = $targets[ $target ]['prefix'];
+
+		if ( preg_match( '/\b(?:' . $prefix . ')\s+' . $kind . '\s*(?:will\s+be|should\s+be|of|to|:|=|be)?\s*(\d{1,3})(?:\s*px)?(?:\s*[x\/,]\s*|\s+)(\d{1,3})(?:\s*px)?\b/i', $prompt, $m ) ) {
+			return array(
+				'y' => max( 0, min( 160, (int) $m[1] ) ),
+				'x' => max( 0, min( 160, (int) $m[2] ) ),
+			);
+		}
+		if ( preg_match( '/\b(?:' . $prefix . ')\s+' . $kind . '\s*(?:will\s+be|should\s+be|of|to|:|=|be)?\s*(\d{1,3})(?:\s*px)?\b/i', $prompt, $m ) ) {
+			$n = max( 0, min( 160, (int) $m[1] ) );
+			return array(
+				'y' => $n,
+				'x' => $n,
+			);
+		}
+		return null;
+	}
+
+	/**
 	 * Simple bg object used by Advanced Button / Icon List (Att_Utils::bg).
 	 *
 	 * @param string $color Color.
@@ -667,8 +1017,14 @@ class Style_Service {
 			}
 		}
 
-		$color = isset( $intent['color'] ) ? self::sanitize_color( (string) $intent['color'] ) : '';
-		$bg    = isset( $intent['background'] ) ? self::sanitize_color( (string) $intent['background'] ) : '';
+		$color      = isset( $intent['color'] ) ? self::sanitize_color( (string) $intent['color'] ) : '';
+		$bg         = isset( $intent['background'] ) ? self::sanitize_color( (string) $intent['background'] ) : '';
+		$list_color = '';
+		if ( ! empty( $intent['listColor'] ) ) {
+			$list_color = self::sanitize_color( (string) $intent['listColor'] );
+		} elseif ( $color ) {
+			$list_color = $color;
+		}
 
 		$by_type = isset( $style['blockTypePatches'] ) && is_array( $style['blockTypePatches'] )
 			? $style['blockTypePatches']
@@ -685,18 +1041,6 @@ class Style_Service {
 					'advancedTextColor' => $color,
 				)
 			);
-			$by_type['styble/icon-list-item'] = array_merge(
-				isset( $by_type['styble/icon-list-item'] ) && is_array( $by_type['styble/icon-list-item'] ) ? $by_type['styble/icon-list-item'] : array(),
-				array( 'listTextColor' => $color )
-			);
-			$by_type['styble/icon-list']      = array_merge(
-				isset( $by_type['styble/icon-list'] ) && is_array( $by_type['styble/icon-list'] ) ? $by_type['styble/icon-list'] : array(),
-				array( 'iconListIconColor' => $color )
-			);
-			$by_type['styble/icon-picker']    = array_merge(
-				isset( $by_type['styble/icon-picker'] ) && is_array( $by_type['styble/icon-picker'] ) ? $by_type['styble/icon-picker'] : array(),
-				array( 'iconColor' => $color )
-			);
 			$by_type['styble/separator']      = array_merge(
 				isset( $by_type['styble/separator'] ) && is_array( $by_type['styble/separator'] ) ? $by_type['styble/separator'] : array(),
 				array( 'separatorLabelColor' => $color )
@@ -704,6 +1048,35 @@ class Style_Service {
 			$by_type['styble/advanced-image'] = array_merge(
 				isset( $by_type['styble/advanced-image'] ) && is_array( $by_type['styble/advanced-image'] ) ? $by_type['styble/advanced-image'] : array(),
 				array( 'captionColor' => $color )
+			);
+		}
+
+		if ( $list_color ) {
+			$by_type['styble/icon-list-item'] = array_merge(
+				isset( $by_type['styble/icon-list-item'] ) && is_array( $by_type['styble/icon-list-item'] ) ? $by_type['styble/icon-list-item'] : array(),
+				array(
+					'listTextColor'      => $list_color,
+					'listTextColorHover' => $list_color,
+				)
+			);
+			// Parent attr iconListTextcolor syncs into items (Styble Pro hook) — required for color to stick.
+			$by_type['styble/icon-list']   = array_merge(
+				isset( $by_type['styble/icon-list'] ) && is_array( $by_type['styble/icon-list'] ) ? $by_type['styble/icon-list'] : array(),
+				array(
+					'iconListTextcolor'      => $list_color,
+					'iconListTextcolorHover' => $list_color,
+					'iconListIconColor'      => $list_color,
+					'iconListIconColorHover' => $list_color,
+				)
+			);
+			$by_type['styble/icon-picker'] = array_merge(
+				isset( $by_type['styble/icon-picker'] ) && is_array( $by_type['styble/icon-picker'] ) ? $by_type['styble/icon-picker'] : array(),
+				array( 'iconColor' => $list_color )
+			);
+		} elseif ( $color ) {
+			$by_type['styble/icon-picker'] = array_merge(
+				isset( $by_type['styble/icon-picker'] ) && is_array( $by_type['styble/icon-picker'] ) ? $by_type['styble/icon-picker'] : array(),
+				array( 'iconColor' => $color )
 			);
 		}
 
@@ -734,34 +1107,11 @@ class Style_Service {
 			unset( $by_type['styble/advanced-button'] );
 		}
 
-		// Leaf Advanced Text can also take background when selected alone (applied in JS).
-		if ( $bg ) {
-			$by_type['styble/advanced-text'] = array_merge(
-				isset( $by_type['styble/advanced-text'] ) && is_array( $by_type['styble/advanced-text'] ) ? $by_type['styble/advanced-text'] : array(),
-				array(
-					'advancedTextBg' => self::solid_bg( $bg ),
-					'showBg'         => true,
-				)
-			);
-		}
+		// Never cascade container background onto leaves — only when prompt names the block.
+		// (buttonBackground already handled above.)
 
-		// Leaf text spacing (used when Advanced Text is selected alone; stripped under a section).
-		if ( ! empty( $intent['padding'] ) && is_array( $intent['padding'] ) ) {
-			$py                              = isset( $intent['padding']['y'] ) ? (int) $intent['padding']['y'] : 0;
-			$px                              = isset( $intent['padding']['x'] ) ? (int) $intent['padding']['x'] : $py;
-			$by_type['styble/advanced-text'] = array_merge(
-				isset( $by_type['styble/advanced-text'] ) && is_array( $by_type['styble/advanced-text'] ) ? $by_type['styble/advanced-text'] : array(),
-				array( 'textPadding' => self::padding( $py, $px ) )
-			);
-		}
-		if ( ! empty( $intent['margin'] ) && is_array( $intent['margin'] ) ) {
-			$my                              = isset( $intent['margin']['y'] ) ? (int) $intent['margin']['y'] : 0;
-			$mx                              = isset( $intent['margin']['x'] ) ? (int) $intent['margin']['x'] : $my;
-			$by_type['styble/advanced-text'] = array_merge(
-				isset( $by_type['styble/advanced-text'] ) && is_array( $by_type['styble/advanced-text'] ) ? $by_type['styble/advanced-text'] : array(),
-				array( 'advancedTextMargin' => self::padding( $my, $mx ) )
-			);
-		}
+		// Prompt-targeted box chrome per block (padding / border / radius / bg).
+		$by_type = self::attach_targeted_box_styles( $by_type, $intent );
 
 		if ( $color ) {
 			$text_fill                                      = self::solid_bg( $color );
@@ -774,6 +1124,123 @@ class Style_Service {
 		$style['intent']           = $intent;
 		$style['blockTypePatches'] = $by_type;
 		return $style;
+	}
+
+	/**
+	 * Apply intent.box chrome onto leaf blockTypePatches (never cascade container → all blocks).
+	 *
+	 * @param array<string, mixed> $by_type By-type patches.
+	 * @param array<string, mixed> $intent  Intent.
+	 * @return array<string, mixed>
+	 */
+	private static function attach_targeted_box_styles( array $by_type, array $intent ) {
+		$box = isset( $intent['box'] ) && is_array( $intent['box'] ) ? $intent['box'] : array();
+		// Legacy list/text keys → box entries.
+		if ( empty( $box['list'] ) && ( ! empty( $intent['listPadding'] ) || ! empty( $intent['listBorder'] ) || ! empty( $intent['listBorderWidth'] ) || isset( $intent['listBorderRadius'] ) ) ) {
+			$box['list'] = array_filter(
+				array(
+					'padding'      => $intent['listPadding'] ?? null,
+					'border'       => $intent['listBorder'] ?? null,
+					'borderWidth'  => $intent['listBorderWidth'] ?? null,
+					'borderRadius' => $intent['listBorderRadius'] ?? null,
+				),
+				static function ( $v ) {
+					return null !== $v && '' !== $v;
+				}
+			);
+		}
+		if ( empty( $box['text'] ) && ( ! empty( $intent['textPadding'] ) || ! empty( $intent['textMargin'] ) ) ) {
+			$box['text'] = array_filter(
+				array(
+					'padding' => $intent['textPadding'] ?? null,
+					'margin'  => $intent['textMargin'] ?? null,
+				),
+				static function ( $v ) {
+					return null !== $v && '' !== $v;
+				}
+			);
+		}
+
+		foreach ( self::box_targets() as $id => $def ) {
+			if ( empty( $def['block'] ) || empty( $box[ $id ] ) || ! is_array( $box[ $id ] ) ) {
+				continue;
+			}
+			$entry   = $box[ $id ];
+			$block   = $def['block'];
+			$patches = isset( $by_type[ $block ] ) && is_array( $by_type[ $block ] ) ? $by_type[ $block ] : array();
+			$changed = false;
+
+			if ( ! empty( $entry['padding'] ) && is_array( $entry['padding'] ) && ! empty( $def['padding_attr'] ) ) {
+				$py = isset( $entry['padding']['y'] ) ? (int) $entry['padding']['y'] : 0;
+				$px = isset( $entry['padding']['x'] ) ? (int) $entry['padding']['x'] : $py;
+				if ( 'responsive' === ( $def['padding_shape'] ?? '' ) ) {
+					$patches[ $def['padding_attr'] ] = self::padding( $py, $px );
+				} else {
+					$patches[ $def['padding_attr'] ] = self::spacing_box( max( $py, $px ) > 0 ? (int) round( ( $py + $px ) / 2 ) : 0 );
+				}
+				$changed = true;
+			}
+			if ( ! empty( $entry['margin'] ) && is_array( $entry['margin'] ) && ! empty( $def['margin_attr'] ) ) {
+				$my = isset( $entry['margin']['y'] ) ? (int) $entry['margin']['y'] : 0;
+				$mx = isset( $entry['margin']['x'] ) ? (int) $entry['margin']['x'] : $my;
+				if ( 'responsive' === ( $def['margin_shape'] ?? '' ) ) {
+					$patches[ $def['margin_attr'] ] = self::padding( $my, $mx );
+				} else {
+					$patches[ $def['margin_attr'] ] = self::spacing_box( max( $my, $mx ) > 0 ? (int) round( ( $my + $mx ) / 2 ) : 0 );
+				}
+				$changed = true;
+			}
+
+			if ( ! empty( $def['border_attr'] ) || ! empty( $def['border_w_attr'] ) ) {
+				if ( ! empty( $entry['border'] ) && 'none' === $entry['border'] ) {
+					if ( ! empty( $def['border_attr'] ) ) {
+						$patches[ $def['border_attr'] ] = self::border( 'none', 'var(--styble-border-color)' );
+					}
+					if ( ! empty( $def['border_w_attr'] ) ) {
+						$patches[ $def['border_w_attr'] ] = self::spacing_box( 0 );
+					}
+					$changed = true;
+				} elseif ( ! empty( $entry['borderWidth'] ) || ( ! empty( $entry['border'] ) && 'none' !== $entry['border'] ) ) {
+					$bc = ! empty( $entry['border'] ) && 'none' !== $entry['border']
+						? self::sanitize_color( (string) $entry['border'] )
+						: 'var(--styble-border-color)';
+					$bw = ! empty( $entry['borderWidth'] ) ? (int) $entry['borderWidth'] : 1;
+					if ( ! empty( $def['border_attr'] ) ) {
+						$patches[ $def['border_attr'] ] = self::border( 'solid', $bc ? $bc : 'var(--styble-border-color)' );
+					}
+					if ( ! empty( $def['border_w_attr'] ) ) {
+						$patches[ $def['border_w_attr'] ] = self::spacing_box( $bw );
+					}
+					$changed = true;
+				}
+			}
+
+			if ( isset( $entry['borderRadius'] ) && is_numeric( $entry['borderRadius'] ) && ! empty( $def['radius_attr'] ) ) {
+				$patches[ $def['radius_attr'] ] = self::spacing_box( (int) $entry['borderRadius'] );
+				$changed                        = true;
+			}
+
+			if ( ! empty( $entry['background'] ) && ! empty( $def['bg_attr'] ) ) {
+				$bgc = self::sanitize_color( (string) $entry['background'] );
+				if ( $bgc ) {
+					if ( 'simple' === ( $def['bg_shape'] ?? '' ) ) {
+						$patches[ $def['bg_attr'] ] = self::solid_simple_bg( $bgc );
+					} else {
+						$patches[ $def['bg_attr'] ] = self::solid_bg( $bgc );
+						if ( ! empty( $def['show_bg_key'] ) ) {
+							$patches[ $def['show_bg_key'] ] = true;
+						}
+					}
+					$changed = true;
+				}
+			}
+
+			if ( $changed ) {
+				$by_type[ $block ] = $patches;
+			}
+		}
+
+		return $by_type;
 	}
 
 	/**
@@ -820,11 +1287,11 @@ class Style_Service {
 		$out['childTextPatches'] = self::filter_patches( $child_raw, $block_keys );
 
 		if ( ! empty( $data['intent'] ) && is_array( $data['intent'] ) ) {
-			foreach ( array( 'background', 'color', 'border', 'buttonColor', 'buttonBackground' ) as $ik ) {
+			foreach ( array( 'background', 'color', 'border', 'listColor', 'listBorder', 'buttonColor', 'buttonBackground' ) as $ik ) {
 				if ( empty( $data['intent'][ $ik ] ) ) {
 					continue;
 				}
-				if ( 'border' === $ik && 'none' === $data['intent'][ $ik ] ) {
+				if ( in_array( $ik, array( 'border', 'listBorder' ), true ) && 'none' === $data['intent'][ $ik ] ) {
 					$out['intent'][ $ik ] = 'none';
 					continue;
 				}
@@ -836,7 +1303,16 @@ class Style_Service {
 			if ( ! empty( $data['intent']['borderWidth'] ) && is_numeric( $data['intent']['borderWidth'] ) ) {
 				$out['intent']['borderWidth'] = max( 0, min( 20, (int) $data['intent']['borderWidth'] ) );
 			}
-			foreach ( array( 'padding', 'margin' ) as $sk ) {
+			if ( ! empty( $data['intent']['listBorderWidth'] ) && is_numeric( $data['intent']['listBorderWidth'] ) ) {
+				$out['intent']['listBorderWidth'] = max( 0, min( 20, (int) $data['intent']['listBorderWidth'] ) );
+			}
+			if ( isset( $data['intent']['borderRadius'] ) && is_numeric( $data['intent']['borderRadius'] ) ) {
+				$out['intent']['borderRadius'] = max( 0, min( 80, (int) $data['intent']['borderRadius'] ) );
+			}
+			if ( isset( $data['intent']['listBorderRadius'] ) && is_numeric( $data['intent']['listBorderRadius'] ) ) {
+				$out['intent']['listBorderRadius'] = max( 0, min( 80, (int) $data['intent']['listBorderRadius'] ) );
+			}
+			foreach ( array( 'padding', 'margin', 'listPadding', 'listMargin', 'textPadding', 'textMargin' ) as $sk ) {
 				if ( empty( $data['intent'][ $sk ] ) || ! is_array( $data['intent'][ $sk ] ) ) {
 					continue;
 				}
@@ -846,6 +1322,9 @@ class Style_Service {
 					'y' => max( 0, min( 160, $y ) ),
 					'x' => max( 0, min( 160, $x ) ),
 				);
+			}
+			if ( ! empty( $data['intent']['box'] ) && is_array( $data['intent']['box'] ) ) {
+				$out['intent']['box'] = self::sanitize_box_intent( $data['intent']['box'] );
 			}
 		}
 
@@ -932,7 +1411,24 @@ class Style_Service {
 			if ( ! in_array( $key, $allowed, true ) ) {
 				continue;
 			}
-			if ( in_array( $key, array( 'advancedTextColor', 'btnTextColor', 'btnIconColor', 'listTextColor', 'iconListIconColor', 'iconColor', 'separatorLabelColor', 'captionColor' ), true ) ) {
+			if ( in_array(
+				$key,
+				array(
+					'advancedTextColor',
+					'btnTextColor',
+					'btnIconColor',
+					'listTextColor',
+					'listTextColorHover',
+					'iconListTextcolor',
+					'iconListTextcolorHover',
+					'iconListIconColor',
+					'iconListIconColorHover',
+					'iconColor',
+					'separatorLabelColor',
+					'captionColor',
+				),
+				true
+			) ) {
 				$out[ $key ] = self::sanitize_color( is_scalar( $value ) ? (string) $value : '' );
 				continue;
 			}
@@ -940,11 +1436,11 @@ class Style_Service {
 				$out[ $key ] = (bool) $value;
 				continue;
 			}
-			if ( in_array( $key, array( 'advancedTextBg', 'textFillBg', 'subHeadingBg' ), true ) && is_array( $value ) ) {
+			if ( in_array( $key, array( 'advancedTextBg', 'textFillBg', 'subHeadingBg', 'sectionBg' ), true ) && is_array( $value ) ) {
 				$out[ $key ] = self::sanitize_background( $value );
 				continue;
 			}
-			if ( 'btnBg' === $key && is_array( $value ) ) {
+			if ( in_array( $key, array( 'btnBg', 'iconListBg', 'itemBg', 'tabContentBg' ), true ) && is_array( $value ) ) {
 				$out[ $key ] = self::sanitize_simple_bg( $value );
 				continue;
 			}
@@ -952,19 +1448,59 @@ class Style_Service {
 				$out[ $key ] = self::sanitize_responsive_number( $value );
 				continue;
 			}
-			if ( 'sectionBg' === $key && is_array( $value ) ) {
-				$out[ $key ] = self::sanitize_background( $value );
-				continue;
-			}
-			if ( 'sectionBorder' === $key && is_array( $value ) ) {
+			if ( in_array(
+				$key,
+				array(
+					'sectionBorder',
+					'iconListBorder',
+					'btnBorder',
+					'imgBorder',
+					'titleBorder',
+					'tabContentBorder',
+				),
+				true
+			) && is_array( $value ) ) {
 				$out[ $key ] = self::sanitize_border( $value );
 				continue;
 			}
-			if ( in_array( $key, array( 'sectionBorderWidth', 'sectionBorderRadius' ), true ) && is_array( $value ) ) {
+			if ( in_array(
+				$key,
+				array(
+					'sectionBorderWidth',
+					'sectionBorderRadius',
+					'iconListBorderWidth',
+					'iconListBorderRadius',
+					'iconListPadding',
+					'btnBorderWidth',
+					'btnBorderRadius',
+					'imgBorderWidth',
+					'imgBorderRadius',
+					'titleBorderWidth',
+					'titleBorderRadius',
+					'tabContentBorderWidth',
+					'tabContentBorderRadius',
+				),
+				true
+			) && is_array( $value ) ) {
 				$out[ $key ] = self::sanitize_spacing_box( $value );
 				continue;
 			}
-			if ( in_array( $key, array( 'sectionPadding', 'sectionMargin', 'textPadding', 'advancedTextMargin' ), true ) && is_array( $value ) ) {
+			if ( in_array(
+				$key,
+				array(
+					'sectionPadding',
+					'sectionMargin',
+					'textPadding',
+					'advancedTextMargin',
+					'btnPadding',
+					'btnMargin',
+					'imgMargin',
+					'titlePadding',
+					'contentPadding',
+					'tabContentPadding',
+				),
+				true
+			) && is_array( $value ) ) {
 				$out[ $key ] = self::sanitize_responsive_padding( $value );
 			}
 		}
@@ -977,13 +1513,74 @@ class Style_Service {
 	}
 
 	/**
+	 * Sanitize intent.box map (per-target padding/border/radius/bg).
+	 *
+	 * @param array<string, mixed> $box Raw box intent.
+	 * @return array<string, array<string, mixed>>
+	 */
+	private static function sanitize_box_intent( array $box ) {
+		$allowed = array_keys( self::box_targets() );
+		$out     = array();
+		foreach ( $box as $id => $entry ) {
+			$id = sanitize_key( (string) $id );
+			if ( ! in_array( $id, $allowed, true ) || ! is_array( $entry ) ) {
+				continue;
+			}
+			$clean = array();
+			foreach ( array( 'padding', 'margin' ) as $sk ) {
+				if ( empty( $entry[ $sk ] ) || ! is_array( $entry[ $sk ] ) ) {
+					continue;
+				}
+				$y            = isset( $entry[ $sk ]['y'] ) ? (int) $entry[ $sk ]['y'] : 0;
+				$x            = isset( $entry[ $sk ]['x'] ) ? (int) $entry[ $sk ]['x'] : $y;
+				$clean[ $sk ] = array(
+					'y' => max( 0, min( 160, $y ) ),
+					'x' => max( 0, min( 160, $x ) ),
+				);
+			}
+			if ( ! empty( $entry['border'] ) && 'none' === $entry['border'] ) {
+				$clean['border'] = 'none';
+			} elseif ( ! empty( $entry['border'] ) ) {
+				$san = self::sanitize_color( (string) $entry['border'] );
+				if ( '' !== $san ) {
+					$clean['border'] = $san;
+				}
+			}
+			if ( ! empty( $entry['borderWidth'] ) && is_numeric( $entry['borderWidth'] ) ) {
+				$clean['borderWidth'] = max( 0, min( 20, (int) $entry['borderWidth'] ) );
+			}
+			if ( isset( $entry['borderRadius'] ) && is_numeric( $entry['borderRadius'] ) ) {
+				$clean['borderRadius'] = max( 0, min( 80, (int) $entry['borderRadius'] ) );
+			}
+			if ( ! empty( $entry['background'] ) ) {
+				$san = self::sanitize_color( (string) $entry['background'] );
+				if ( '' !== $san ) {
+					$clean['background'] = $san;
+				}
+			}
+			if ( $clean ) {
+				$out[ $id ] = $clean;
+			}
+		}
+		return $out;
+	}
+
+	/**
 	 * Sanitize Att_Utils::bg-shaped object.
 	 *
 	 * @param array<string, mixed> $value Value.
 	 * @return array<string, string>
 	 */
 	private static function sanitize_simple_bg( array $value ) {
-		$solid = self::sanitize_color( isset( $value['solid'] ) ? (string) $value['solid'] : ( isset( $value['solidColor'] ) ? (string) $value['solidColor'] : '' ) );
+		$solid = '';
+		if ( isset( $value['solid'] ) ) {
+			$solid = self::sanitize_color( (string) $value['solid'] );
+		} elseif ( isset( $value['solidColor'] ) ) {
+			$solid = self::sanitize_color( (string) $value['solidColor'] );
+		} elseif ( isset( $value['color']['solidColor'] ) ) {
+			// Accidentally nested section-style bg → flatten.
+			$solid = self::sanitize_color( (string) $value['color']['solidColor'] );
+		}
 		if ( '' === $solid ) {
 			return array();
 		}

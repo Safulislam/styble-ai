@@ -38,15 +38,17 @@ class Layout_Composer {
 	public static function analyze( $prompt ) {
 		$p = strtolower( (string) $prompt );
 
-		$wants_faq       = (bool) preg_match( '/\b(faq|accordion|questions?)\b/i', $p );
-		$wants_tabs      = (bool) preg_match( '/\b(tabs?|tabbed)\b/i', $p ) && ! $wants_faq;
+		$wants_faq  = (bool) preg_match( '/\b(faq|accordion|questions?)\b/i', $p );
+		$wants_tabs = (bool) preg_match( '/\b(tabs?|tabbed)\b/i', $p ) && ! $wants_faq;
+		// "list 5 …", "icon list", "checklist" — not style phrases like "list text will be white".
 		$wants_icon_list = (bool) preg_match( '/\b(icon\s*list|checklist|bullet\s*list)\b/i', $p )
+			|| (bool) preg_match( '/\blist\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b/i', $p )
 			|| ( preg_match( '/\bbenefits?\b/i', $p ) && preg_match( '/\b(list|icons?)\b/i', $p ) && ! $wants_faq );
 		$wants_cards     = (bool) preg_match( '/\b(info\s*box(?:es)?|feature\s+cards?|card\s+grid)\b/i', $p );
 		$wants_image     = (bool) preg_match( '/\b(image|img|photo|picture|visual|media)\b/i', $p );
 		$wants_buttons   = (bool) preg_match( '/\b((advanced\s+)?buttons?|cta|call.?to.?action)\b/i', $p );
-		$wants_text      = (bool) preg_match( '/\b(text|heading|headline|title|copy|paragraph|sentence)\b/i', $p )
-			|| $wants_faq || $wants_tabs || $wants_icon_list || $wants_buttons || ! $wants_cards;
+		$wants_text      = (bool) preg_match( '/\b(text|heading|headline|title|copy|paragraph|sentences?|write|essay|article|describe|explain)\b/i', $p )
+			|| $wants_faq || $wants_tabs || $wants_buttons || ( ! $wants_cards && ! $wants_icon_list );
 		$wants_separator = (bool) preg_match( '/\bseparator|divider\b/i', $p );
 
 		$image_side = Layout_Service::image_side_from_prompt( $prompt );
@@ -59,7 +61,7 @@ class Layout_Composer {
 		$col_count = self::column_count_from_prompt( $prompt, $image_side, $wants_cards, $wants_image );
 
 		// Feature-card grid is its own equal-column recipe.
-		if ( $wants_cards && ! $wants_faq && ! $wants_tabs ) {
+		if ( $wants_cards && ! $wants_faq && ! $wants_tabs && ! $wants_icon_list ) {
 			$n = preg_match( '/\b(two|2)\b/i', $p ) ? 2 : 3;
 			return array(
 				'label'    => 'Feature cards',
@@ -69,27 +71,25 @@ class Layout_Composer {
 			);
 		}
 
-		$item_count = 4;
-		if ( $wants_faq ) {
-			$item_count = Layout_Service::count_from_prompt( $prompt, 'questions?|faqs?|items?|accordions?|benefits?', 4 );
-		} elseif ( $wants_icon_list ) {
-			$item_count = Layout_Service::count_from_prompt( $prompt, 'items?|benefits?|points?', 4 );
-		} elseif ( $wants_tabs ) {
-			$item_count = Layout_Service::count_from_prompt( $prompt, 'tabs?', 3 );
+		$faq_count  = $wants_faq ? Layout_Service::count_from_prompt( $prompt, 'questions?|faqs?|items?|accordions?|benefits?', 4 ) : 4;
+		$list_count = $wants_icon_list ? Layout_Service::count_from_prompt( $prompt, 'items?|benefits?|points?|sites?|facts?', 4 ) : 4;
+		if ( $wants_icon_list && preg_match( '/\blist\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b/i', $p, $lm ) ) {
+			$list_count = max( 2, min( 8, Content_Service::number_word_to_int_public( $lm[1] ) ) );
 		}
+		$tab_count = $wants_tabs ? Layout_Service::count_from_prompt( $prompt, 'tabs?', 3 ) : 3;
 
 		$tab_labels = $wants_tabs ? Layout_Service::tab_labels_from_prompt( $prompt ) : null;
 		if ( $wants_tabs && null === $tab_labels ) {
-			$tab_labels = array_slice( array( 'Overview', 'Features', 'Details', 'Pricing', 'FAQ', 'Support' ), 0, $item_count );
+			$tab_labels = array_slice( array( 'Overview', 'Features', 'Details', 'Pricing', 'FAQ', 'Support' ), 0, $tab_count );
 		}
 
-		// Build column slots — one heading/text block, then interactive widgets.
+		// Stack widgets from the prompt (text + list + buttons can coexist).
 		$primary = array();
 		if ( $wants_faq ) {
 			$primary[] = array( 'kind' => 'heading' );
 			$primary[] = array(
 				'kind'  => 'accordion',
-				'count' => $item_count,
+				'count' => $faq_count,
 			);
 		} elseif ( $wants_tabs ) {
 			$primary[] = array( 'kind' => 'heading' );
@@ -97,14 +97,17 @@ class Layout_Composer {
 				'kind'   => 'tabs',
 				'labels' => $tab_labels,
 			);
-		} elseif ( $wants_icon_list ) {
-			$primary[] = array( 'kind' => 'heading' );
-			$primary[] = array(
-				'kind'  => 'icon-list',
-				'count' => $item_count,
-			);
-		} elseif ( $wants_text || $wants_buttons || $wants_image ) {
-			$primary[] = array( 'kind' => 'text' );
+		} else {
+			if ( $wants_text || ( $wants_buttons && ! $wants_icon_list ) || ( $wants_image && ! $wants_icon_list ) || $wants_icon_list ) {
+				// Always lead with text/heading when any content column is built.
+				$primary[] = array( 'kind' => 'text' );
+			}
+			if ( $wants_icon_list ) {
+				$primary[] = array(
+					'kind'  => 'icon-list',
+					'count' => $list_count,
+				);
+			}
 		}
 		if ( $wants_buttons && ! $wants_faq ) {
 			$primary[] = array( 'kind' => 'buttons' );
@@ -123,10 +126,10 @@ class Layout_Composer {
 			$label = 'FAQ';
 		} elseif ( $wants_tabs ) {
 			$label = 'Tabs';
+		} elseif ( preg_match( '/\bhero\b/i', $p ) || ( $wants_image && ( $wants_text || $wants_buttons || $wants_icon_list ) ) ) {
+			$label = 'Hero';
 		} elseif ( $wants_icon_list ) {
 			$label = 'Icon list';
-		} elseif ( $wants_buttons && $wants_image ) {
-			$label = 'Hero';
 		} elseif ( $wants_buttons ) {
 			$label = 'CTA';
 		} elseif ( $wants_image ) {
